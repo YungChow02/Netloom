@@ -22,6 +22,7 @@ wasm-bindgen = "0.2.130"
 tauri = "2.12.7"
 tauri-build = "2.7.6"
 tauri-plugin-log = "2.10.2"
+tauri-plugin-dialog = "2.8.4"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

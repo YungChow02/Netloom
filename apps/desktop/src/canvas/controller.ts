@@ -5,6 +5,7 @@
  */
 import {
   type Camera,
+  fitCamera,
   homeCamera,
   Inertia,
   panBy,
@@ -13,6 +14,7 @@ import {
   ZoomAnimator,
   zoomAround,
 } from "./camera.ts";
+import type { Rect } from "./geometry.ts";
 
 export interface CameraControllerOptions {
   element: HTMLElement;
@@ -31,6 +33,9 @@ export class CameraController {
   private readonly zoomAnim = new ZoomAnimator();
   private drag: { id: number; x: number; y: number } | null = null;
   private readonly abort = new AbortController();
+  private spaceHeld = false;
+  /** Límites del contenido para "ajustar a la vista" (null si está vacío). */
+  contentBounds: (() => Rect | null) | null = null;
 
   constructor(opts: CameraControllerOptions) {
     this.el = opts.element;
@@ -45,6 +50,15 @@ export class CameraController {
     this.el.addEventListener("pointercancel", this.onPointerUp, o);
     this.el.addEventListener("wheel", this.onWheel, { ...o, passive: false });
     this.el.addEventListener("keydown", this.onKeyDown, o);
+    this.el.addEventListener("keyup", this.onKeyUp, o);
+    this.el.addEventListener(
+      "blur",
+      () => {
+        this.spaceHeld = false;
+        delete this.el.dataset["panReady"];
+      },
+      o,
+    );
   }
 
   /** true mientras haya inercia o zoom animado: el lienzo debe seguir pintando. */
@@ -86,8 +100,29 @@ export class CameraController {
   resetView(): void {
     this.inertia.stop();
     this.zoomAnim.stop();
-    this.camera = homeCamera(this.el.clientWidth, this.el.clientHeight);
+    const b = this.contentBounds?.();
+    this.camera = b
+      ? fitCamera(b, this.el.clientWidth, this.el.clientHeight)
+      : homeCamera(this.el.clientWidth, this.el.clientHeight);
     this.onChange();
+  }
+
+  /** Centra la vista en un punto del mundo sin cambiar el zoom. */
+  centerOn(wx: number, wy: number): void {
+    this.inertia.stop();
+    this.zoomAnim.stop();
+    const { zoom } = this.camera;
+    this.camera = {
+      zoom,
+      x: this.el.clientWidth / 2 - wx * zoom,
+      y: this.el.clientHeight / 2 - wy * zoom,
+    };
+    this.onChange();
+  }
+
+  /** ¿Este evento de puntero es un desplazamiento de cámara? */
+  isPanGesture(e: PointerEvent): boolean {
+    return e.button === 1 || (e.button === 0 && this.spaceHeld);
   }
 
   destroy(): void {
@@ -109,8 +144,9 @@ export class CameraController {
   }
 
   private readonly onPointerDown = (e: PointerEvent) => {
-    // Izquierdo o central. En la Fase 1 el izquierdo sobre un dispositivo lo seleccionará.
-    if (e.button !== 0 && e.button !== 1) return;
+    // Botón central, o izquierdo con la barra espaciadora pulsada. El izquierdo solo es de
+    // la herramienta activa (seleccionar, conectar).
+    if (!this.isPanGesture(e)) return;
     e.preventDefault();
     this.el.focus({ preventScroll: true });
     this.inertia.stop();
@@ -156,7 +192,21 @@ export class CameraController {
     );
   };
 
+  private readonly onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === " ") {
+      this.spaceHeld = false;
+      delete this.el.dataset["panReady"];
+    }
+  };
+
   private readonly onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === " ") {
+      e.preventDefault();
+      this.spaceHeld = true;
+      this.el.dataset["panReady"] = "true";
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const step = e.shiftKey ? KEY_PAN_PX * 4 : KEY_PAN_PX;
     switch (e.key) {
       case "ArrowLeft":

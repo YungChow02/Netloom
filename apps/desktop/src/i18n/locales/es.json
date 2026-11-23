@@ -9,16 +9,30 @@
     "themeLight": "Claro",
     "themeDark": "Oscuro",
     "language": "Idioma",
-    "diagnostics": "Probar la recuperación ante errores"
+    "diagnostics": "Probar la recuperación ante errores",
+    "file": "Archivo y edición",
+    "mode": "Modo",
+    "modes": {
+      "realtime": "Tiempo real",
+      "simulation": "Simulación"
+    }
   },
   "canvas": {
-    "label": "Lienzo de topología. Rueda para hacer zoom, arrastra para desplazarte, flechas para moverte.",
+    "label": "Lienzo de topología. Rueda para hacer zoom, botón central o Espacio y arrastrar para desplazarte, flechas para moverte, Supr para borrar.",
     "emptyTitle": "Tu topología aparecerá aquí",
-    "emptyHint": "Rueda para hacer zoom · Arrastra para desplazarte · {{shortcut}} para restablecer la vista",
+    "emptyHint": "Arrastra un PC, un switch o un router desde la izquierda. Con la herramienta Cable (C), haz clic en dos dispositivos para unirlos.",
     "zoomIn": "Acercar",
     "zoomOut": "Alejar",
-    "resetView": "Restablecer vista",
-    "zoomLevel": "Nivel de zoom: {{percent}} %"
+    "resetView": "Ajustar a la vista",
+    "zoomLevel": "Nivel de zoom: {{percent}} %",
+    "minimap": "Minimapa: haz clic para mover la vista",
+    "connectFailed": {
+      "title": "No se pudo conectar",
+      "same-device": "Elige dos dispositivos distintos.",
+      "no-free-port": "Uno de los dispositivos no tiene puertos libres.",
+      "l2-loop": "Ese cable crearía un bucle entre switches. Sin STP (llega en la Fase 3) causaría una tormenta de difusión.",
+      "missing": "El dispositivo ya no existe."
+    }
   },
   "status": {
     "renderer": "Render: {{name}}",
@@ -39,7 +53,218 @@
     "engineTimeout": "El motor no respondió a tiempo.",
     "regions": {
       "canvas": "el lienzo",
+      "panel": "este panel",
       "app": "la aplicación"
     }
+  },
+  "palette": {
+    "label": "Herramientas y dispositivos",
+    "tools": "Herramientas",
+    "devices": "Dispositivos",
+    "tool": {
+      "select": "Seleccionar",
+      "connect": "Cable"
+    },
+    "addHint": "{{device}}: arrástralo al lienzo o haz clic para añadirlo"
+  },
+  "device": {
+    "kind": {
+      "pc": "PC",
+      "laptop": "Portátil",
+      "server": "Servidor",
+      "switch-l2": "Switch",
+      "switch-l3": "Switch L3",
+      "router": "Router",
+      "ap": "Punto de acceso",
+      "firewall": "Cortafuegos",
+      "cloud": "Nube"
+    }
+  },
+  "inspector": {
+    "label": "Propiedades",
+    "nothing": "Selecciona un dispositivo o un cable para ver sus propiedades.",
+    "multi": "{{count}} dispositivos seleccionados",
+    "deleteSelection": "Borrar selección",
+    "name": "Nombre",
+    "openConsole": "Abrir consola",
+    "powered": "Encendido",
+    "ipConfig": "Configuración IP",
+    "ip": "Dirección IPv4",
+    "mask": "Máscara",
+    "gateway": "Puerta de enlace",
+    "apply": "Aplicar",
+    "interfaces": "Interfaces",
+    "enabled": "Activa",
+    "unassigned": "sin asignar",
+    "routes": "Rutas estáticas",
+    "noRoutes": "No hay rutas estáticas.",
+    "removeRoute": "Quitar ruta",
+    "network": "Red",
+    "nextHop": "Siguiente salto",
+    "addRoute": "Añadir",
+    "tables": "Tablas",
+    "macTable": "Tabla MAC",
+    "arpTable": "Tabla ARP",
+    "routingTable": "Tabla de rutas",
+    "empty": "Vacía por ahora.",
+    "port": "Puerto",
+    "ports": "Puertos",
+    "link": "Cable",
+    "cable": "Tipo de cable",
+    "recommended": "recomendado",
+    "deleteLink": "Borrar cable",
+    "errors": {
+      "hostname": "Empieza por letra; solo letras, números y guiones (máx. 63).",
+      "bad-ip": "Dirección IPv4 no válida.",
+      "bad-mask": "Máscara no válida.",
+      "not-host": "Es la dirección de red o de difusión de esa máscara.",
+      "gw-subnet": "La puerta de enlace debe estar en la misma red.",
+      "gw-self": "La puerta de enlace no puede ser el propio equipo.",
+      "overlap": "Se solapa con la red de {{port}}.",
+      "not-network": "No es una dirección de red para esa máscara."
+    }
+  },
+  "link": {
+    "state": {
+      "up": "Activo",
+      "down": "Caído",
+      "negotiating": "Negociando",
+      "none": "Sin cable"
+    },
+    "reason": {
+      "admin-down": "una interfaz está apagada",
+      "powered-off": "un dispositivo está apagado",
+      "wrong-cable": "tipo de cable incorrecto",
+      "media-mismatch": "el cable no encaja en esos puertos",
+      "missing-device": "falta un extremo",
+      "pending": "iniciando"
+    }
+  },
+  "cable": {
+    "copper-straight": "Cobre directo",
+    "copper-cross": "Cobre cruzado"
+  },
+  "console": {
+    "input": "Línea de órdenes",
+    "busy": "en curso… Ctrl+C para interrumpir",
+    "device": "Dispositivo",
+    "choose": "Elige uno…",
+    "hint": "Tab completa · ? muestra ayuda · ↑↓ historial · cls limpia",
+    "empty": "Elige un dispositivo o haz doble clic en él en el lienzo."
+  },
+  "sim": {
+    "events": "Eventos de la simulación",
+    "noEvents": "Sin eventos todavía. Haz un ping desde la consola de un PC.",
+    "pickEvent": "Selecciona un evento para ver el paquete por capas.",
+    "direction": {
+      "in": "recibido",
+      "out": "enviado",
+      "drop": "descartado"
+    },
+    "controls": "Controles de reproducción",
+    "back": "Paso atrás",
+    "pause": "Pausa",
+    "play": "Reproducir",
+    "forward": "Paso adelante",
+    "speed": "Velocidad",
+    "filter": "Filtrar por protocolo",
+    "position": "Paso {{step}} · {{time}}",
+    "realtimeHint": "En tiempo real. Cambia a Simulación para ver los paquetes paso a paso."
+  },
+  "bottom": {
+    "label": "Panel inferior",
+    "simulation": "Simulación",
+    "console": "Consola",
+    "collapse": "Ocultar panel",
+    "expand": "Mostrar panel"
+  },
+  "file": {
+    "untitled": "Sin título",
+    "discardTitle": "¿Descartar los cambios?",
+    "discardBody": "«{{name}}» tiene cambios sin guardar que se perderán.",
+    "discard": "Descartar",
+    "cancel": "Cancelar",
+    "invalid": "El archivo no es válido: {{detail}}",
+    "openFailed": "No se pudo abrir",
+    "saved": "Guardado",
+    "saveFailed": "No se pudo guardar",
+    "unknownTime": "hora desconocida",
+    "recoverTitle": "Trabajo sin guardar",
+    "recoverBody": "La última sesión se cerró con cambios sin guardar ({{when}}). ¿Quieres recuperarlos?",
+    "recover": "Recuperar",
+    "discardRecovery": "Descartar",
+    "new": "Nuevo",
+    "open": "Abrir",
+    "save": "Guardar",
+    "unsaved": "Cambios sin guardar"
+  },
+  "edit": {
+    "undo": "Deshacer",
+    "redo": "Rehacer"
+  },
+  "history": {
+    "add": "añadir dispositivo",
+    "connect": "conectar",
+    "delete": "borrar",
+    "move": "mover",
+    "rename": "renombrar",
+    "ip": "cambiar IP",
+    "ifaceUp": "activar interfaz",
+    "ifaceDown": "apagar interfaz",
+    "routeAdd": "añadir ruta",
+    "routeDel": "quitar ruta",
+    "cli": "configuración por consola",
+    "cable": "cambiar cable",
+    "power": "encender o apagar"
+  },
+  "field": {
+    "dstMac": "MAC destino",
+    "srcMac": "MAC origen",
+    "etherType": "EtherType",
+    "length": "Longitud (bytes)",
+    "operation": "Operación",
+    "senderMac": "MAC emisor",
+    "senderIp": "IP emisor",
+    "targetMac": "MAC buscada",
+    "targetIp": "IP buscada",
+    "srcIp": "IP origen",
+    "dstIp": "IP destino",
+    "ttl": "TTL",
+    "protocol": "Protocolo",
+    "id": "Identificación",
+    "icmpType": "Tipo",
+    "icmpCode": "Código",
+    "ident": "Identificador",
+    "seq": "Secuencia",
+    "quotedSrc": "Origen del paquete original",
+    "quotedDst": "Destino del paquete original"
+  },
+  "decision": {
+    "sw-filter": "El destino está en el mismo puerto por el que llegó: se descarta.",
+    "sw-forward": "Conoce {{0}} en su tabla MAC: reenvía solo por {{1}}.",
+    "sw-flood-broadcast": "Es una difusión: la reenvía por todos los demás puertos activos ({{0}}).",
+    "sw-flood-unknown": "No conoce la MAC destino: la inunda por los demás puertos activos ({{0}}).",
+    "frame-not-for-me": "La trama no va dirigida a esta interfaz: se descarta.",
+    "no-ip": "La interfaz no tiene dirección IP: se descarta.",
+    "ip-not-for-me": "El paquete es para {{0}}, no para este equipo: se descarta.",
+    "arp-no-ip": "Llega un ARP pero la interfaz no tiene IP: se ignora.",
+    "arp-not-for-me": "Preguntan por {{0}}, que no es esta interfaz: se ignora.",
+    "arp-reply-sent": "Alguien busca {{0}}: responde con su MAC a {{1}}.",
+    "arp-learned": "Aprende que {{0}} está en {{1}}.",
+    "arp-request-sent": "No conoce la MAC de {{0}}: pregunta por ARP (difusión).",
+    "arp-failed": "Nadie respondió al ARP por {{0}}: se descartan los paquetes en espera.",
+    "link-down": "El cable de {{0}} no está activo: no se puede enviar.",
+    "port-down": "El puerto de llegada no está activo: se descarta.",
+    "unsupported": "Este dispositivo aún no procesa tráfico.",
+    "ttl-expired": "El TTL se agotó: descarta y avisa a {{0}}.",
+    "no-route": "No hay ruta hacia {{0}}: descarta y avisa al origen.",
+    "ip-forward-direct": "{{0}} está en una red conectada: lo entrega por {{1}}.",
+    "ip-forward": "Hacia {{0}}: reenvía a {{1}} por {{2}}.",
+    "echo-request-received": "Eco ICMP de {{0}}: responde.",
+    "no-route-back": "No sabe volver a {{0}}: no puede responder.",
+    "echo-reply-received": "Llega la respuesta de {{0}}.",
+    "ttl-exceeded-received": "{{0}} avisa de que el TTL se agotó.",
+    "unreachable-received": "{{0}} avisa de que el destino es inaccesible.",
+    "echo-request-sent": "Envía un eco ICMP a {{0}} (secuencia {{1}})."
   }
 }

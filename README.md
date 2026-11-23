@@ -2,7 +2,37 @@
 
 Simulador visual de redes de escritorio: arrastra dispositivos, conéctalos, configúralos y observa cómo viajan los paquetes.
 
-> **Estado: Fase 0 (cimientos).** Hay shell de la aplicación, sistema de diseño, i18n, lienzo con zoom y desplazamiento, motor determinista en WASM y CI. Los dispositivos y protocolos llegan en la Fase 1. El plan completo está en [docs/00-arquitectura.md](docs/00-arquitectura.md).
+> **Estado: Fase 1 (MVP).** PC, switch y router; cables con autoselección; Ethernet, ARP, IPv4, ICMP y rutas estáticas; consola CLI y símbolo del sistema; modo simulación con sobres animados, línea de tiempo e inspector por capas; guardar, abrir, autoguardado y deshacer/rehacer. Detalle y limitaciones en [docs/fase-1.md](docs/fase-1.md); plan completo en [docs/00-arquitectura.md](docs/00-arquitectura.md).
+
+## Primeros pasos en la app
+
+1. Arrastra un **PC**, un **switch** y otro **PC** desde la izquierda (o haz clic para añadirlos en el centro).
+2. Elige la herramienta **Cable** (`C`) y haz clic en dos dispositivos: se eligen los puertos libres y el cable correcto.
+3. Selecciona cada PC y pon su **dirección IPv4** en el panel derecho.
+4. Haz doble clic en un PC para abrir su **consola** y escribe `ping 192.168.1.20`.
+5. Cambia a **Simulación** (arriba), repite el ping y pulsa ▶ para ver los paquetes viajar. Haz clic en un evento para ver el paquete por capas.
+
+### Atajos
+
+| Atajo                                 | Acción                              |
+| ------------------------------------- | ----------------------------------- |
+| `V` / `C`                             | Herramienta Seleccionar / Cable     |
+| `Supr`                                | Borrar la selección                 |
+| `Ctrl+A`                              | Seleccionar todo                    |
+| `Ctrl+Z`, `Ctrl+Y`                    | Deshacer, rehacer                   |
+| `Ctrl+S`, `Ctrl+Mayús+S`              | Guardar, guardar como               |
+| `Ctrl+O`, `Ctrl+N`                    | Abrir, nuevo                        |
+| Rueda, `+` `-` `0`                    | Zoom, ajustar a la vista            |
+| Botón central o `Espacio` + arrastrar | Desplazar la vista                  |
+| Arrastrar en vacío                    | Selección por marco (`Mayús` añade) |
+
+### Consola de routers y switches
+
+Modos usuario (`R1>`), privilegiado (`R1#`), configuración (`R1(config)#`) e interfaz (`R1(config-if)#`). Se aceptan abreviaturas (`conf t`, `sh ip int br`, `int g0/0`), `?` muestra la ayuda al instante y `Tab` completa.
+
+`enable` · `disable` · `configure terminal` · `hostname <nombre>` · `interface <iface>` · `ip address <ip> <máscara>` · `[no] shutdown` · `description <texto>` · `ip route <red> <máscara> <siguiente-salto|iface>` · `no ip route …` · `ping <ip>` · `show ip interface brief` · `show ip route` · `show arp` · `show mac address-table` · `show running-config` · `do <comando>` · `end` · `exit`
+
+En los PC: `ipconfig` · `ping <ip> [-n N]` · `arp -a` · `arp -d` · `help` · `cls`.
 
 ## Requisitos
 

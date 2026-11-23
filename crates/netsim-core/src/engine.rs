@@ -1,11 +1,18 @@
-//! Fachada del motor. En la Fase 0 carga y valida documentos y gestiona el reloj;
-//! los protocolos se añaden en la Fase 1 sobre esta misma estructura.
+//! Fachada pública del motor.
+//!
+//! Además de delegar en el núcleo, implementa el retroceso en la línea de tiempo: al
+//! entrar en modo simulación se guarda un punto de control y se graban los comandos del
+//! usuario con el paso en el que ocurrieron. Retroceder es restaurar el punto de control y
+//! re-simular hasta el paso pedido; como el motor es determinista, el resultado es exacto.
 
 use netsim_schema::{ProjectFile, SchemaError, ValidationIssue, parse_project, validate};
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::{Priority, Scheduler, SimRng, SimTime};
+use crate::api::{Command, Completion, DeviceTables, Hop, Out};
+use crate::core::{Core, tr};
+use crate::device::Role;
+use crate::{SimRng, SimTime};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum EngineError {
@@ -24,32 +31,33 @@ pub struct LoadSummary {
     pub links: usize,
 }
 
-/// Eventos internos del motor. Crecerá con cada protocolo.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Event {
-    /// Marca de paso usada por el modo "tiempo real" para avanzar el reloj.
-    Tick,
+#[derive(Clone, Debug)]
+struct Recorded {
+    processed: u64,
+    now: SimTime,
+    cmd: Command,
 }
 
 #[derive(Debug)]
 pub struct Engine {
-    sched: Scheduler<Event>,
-    rng: SimRng,
-    project: Option<ProjectFile>,
-    processed: u64,
+    core: Core,
+    checkpoint: Option<Core>,
+    history: Vec<Recorded>,
+    /// Siguiente entrada de `history` por aplicar al avanzar tras retroceder.
+    replay_idx: usize,
 }
 
 impl Engine {
     pub fn new(seed: &str) -> Self {
         Self {
-            sched: Scheduler::new(),
-            rng: SimRng::from_seed_str(seed),
-            project: None,
-            processed: 0,
+            core: Core::new(seed),
+            checkpoint: None,
+            history: Vec::new(),
+            replay_idx: 0,
         }
     }
 
-    /// Carga un documento desde JSON. Si falla, el motor conserva el documento anterior.
+    /// Carga un documento desde JSON. Si falla, el motor conserva el estado anterior.
     ///
     /// # Errors
     /// [`EngineError::Schema`] si el JSON no se puede leer o migrar, y
@@ -60,118 +68,244 @@ impl Engine {
         if !issues.is_empty() {
             return Err(EngineError::Invalid(issues));
         }
-        let summary = LoadSummary {
+        Ok(self.load_project(&project))
+    }
+
+    pub fn load_project(&mut self, project: &ProjectFile) -> LoadSummary {
+        let lang = self.core.lang;
+        self.core = Core::from_project(project);
+        self.core.lang = lang;
+        self.checkpoint = None;
+        self.history.clear();
+        self.replay_idx = 0;
+        LoadSummary {
             schema_version: project.schema_version,
             devices: project.devices.len(),
             links: project.links.len(),
-        };
-        self.rng = SimRng::from_seed_str(&project.sim.seed);
-        self.sched = Scheduler::new();
-        self.processed = 0;
-        self.project = Some(project);
-        Ok(summary)
-    }
-
-    pub fn project(&self) -> Option<&ProjectFile> {
-        self.project.as_ref()
+        }
     }
 
     pub fn now(&self) -> SimTime {
-        self.sched.now()
+        self.core.now()
     }
 
-    /// Eventos procesados desde la última carga.
+    /// Eventos procesados desde la última carga (posición en la línea de tiempo).
     pub fn processed(&self) -> u64 {
-        self.processed
+        self.core.processed
     }
 
-    /// Avanza el reloj `delta` procesando todos los eventos que caigan dentro.
+    pub fn next_event_time(&self) -> Option<SimTime> {
+        self.core.sched.peek_time()
+    }
+
+    /// Tramas en vuelo por algún cable.
+    pub fn inflight(&self) -> Vec<Hop> {
+        self.core.inflight.values().cloned().collect()
+    }
+
+    pub fn has_inflight(&self) -> bool {
+        !self.core.inflight.is_empty()
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.checkpoint.is_some()
+    }
+
+    /// Primer paso al que se puede retroceder.
+    pub fn recording_start(&self) -> Option<u64> {
+        self.checkpoint.as_ref().map(|c| c.processed)
+    }
+
+    /// Aplica un comando de la UI.
+    pub fn apply(&mut self, cmd: Command) {
+        let recording = self.checkpoint.is_some();
+        if recording {
+            self.apply_due_history();
+            // Un comando nuevo "en el pasado" crea una rama: el futuro grabado se descarta.
+            self.history.truncate(self.replay_idx);
+        }
+        let (processed, now) = (self.core.processed, self.core.now());
+        Self::apply_to(&mut self.core, &cmd);
+        if recording {
+            self.history.push(Recorded {
+                processed,
+                now,
+                cmd,
+            });
+            self.replay_idx = self.history.len();
+        }
+    }
+
+    fn apply_to(core: &mut Core, cmd: &Command) {
+        match cmd {
+            Command::SetLocale { locale } => core.lang = *locale,
+            Command::UpsertDevice { device } => core.upsert_device(device),
+            Command::RemoveDevice { id } => core.remove_device(id),
+            Command::UpsertLink { link } => core.upsert_link(link),
+            Command::RemoveLink { id } => core.remove_link(id),
+            Command::TerminalOpen { device } => {
+                let lang = core.lang;
+                if let Some(d) = core.devices.get(device) {
+                    let banner = match d.role {
+                        Role::Host | Role::Inert => format!(
+                            "{} — {}\n",
+                            d.hostname(),
+                            tr(
+                                lang,
+                                "símbolo del sistema. Escribe help para ver los comandos.",
+                                "command prompt. Type help for the commands."
+                            )
+                        ),
+                        Role::Switch | Role::Router => format!(
+                            "{} — {}\n",
+                            d.hostname(),
+                            tr(
+                                lang,
+                                "consola del dispositivo. Escribe ? para ver la ayuda.",
+                                "device console. Type ? for help."
+                            )
+                        ),
+                    };
+                    core.out(device, banner);
+                }
+                core.emit_prompt(device);
+            }
+            Command::TerminalInput { device, line } => {
+                let role = core.devices.get(device).map(|d| d.role);
+                match role {
+                    Some(Role::Host) => core.pc_input(device, line),
+                    Some(Role::Router | Role::Switch) => core.cli_input(device, line),
+                    Some(Role::Inert) => {
+                        let lang = core.lang;
+                        core.out(
+                            device,
+                            format!(
+                                "{}\n",
+                                tr(
+                                    lang,
+                                    "Este dispositivo aún no tiene consola.",
+                                    "This device has no console yet."
+                                )
+                            ),
+                        );
+                        core.emit_prompt(device);
+                    }
+                    None => {}
+                }
+            }
+            Command::TerminalInterrupt { device } => {
+                let busy = core.devices.get(device).is_some_and(|d| d.ping.is_some());
+                if busy {
+                    core.finish_ping(device, true);
+                } else {
+                    core.out(device, "^C\n");
+                    core.emit_prompt(device);
+                }
+            }
+        }
+    }
+
+    /// Aplica los comandos grabados que tocan antes del siguiente evento.
+    fn apply_due_history(&mut self) {
+        while let Some(r) = self.history.get(self.replay_idx) {
+            if r.processed != self.core.processed {
+                break;
+            }
+            self.core.sched.advance_to(r.now);
+            let cmd = r.cmd.clone();
+            Self::apply_to(&mut self.core, &cmd);
+            self.replay_idx += 1;
+        }
+    }
+
+    /// Procesa un evento. Devuelve false si no queda ninguno.
+    pub fn step(&mut self) -> bool {
+        self.apply_due_history();
+        self.core.step()
+    }
+
+    /// Avanza el reloj `delta` procesando los eventos que caigan dentro.
     pub fn advance(&mut self, delta: SimTime) -> usize {
-        let until = self.sched.now() + delta;
-        self.sched.schedule_at(until, Priority::User, Event::Tick);
-        let n = self.sched.run_until(until, |_, ev| match ev.event {
-            Event::Tick => {}
-        });
-        self.processed += n as u64;
+        let until = self.core.now() + delta;
+        let mut n = 0;
+        loop {
+            self.apply_due_history();
+            if self.core.sched.peek_time().is_none_or(|t| t > until) {
+                break;
+            }
+            self.core.step();
+            n += 1;
+        }
+        self.core.sched.advance_to(until);
         n
+    }
+
+    /// Entra en modo grabación (simulación): guarda el punto de control.
+    pub fn begin_recording(&mut self) {
+        let mut cp = self.core.clone();
+        cp.outbox.clear();
+        self.checkpoint = Some(cp);
+        self.history.clear();
+        self.replay_idx = 0;
+    }
+
+    pub fn end_recording(&mut self) {
+        self.checkpoint = None;
+        self.history.clear();
+        self.replay_idx = 0;
+    }
+
+    /// Lleva la simulación al estado inmediatamente posterior al paso `target`.
+    /// Devuelve el paso alcanzado y emite un [`Out::Sync`].
+    pub fn seek(&mut self, target: u64) -> u64 {
+        if let Some(cp) = &self.checkpoint {
+            let target = target.max(cp.processed);
+            if target < self.core.processed {
+                let mut c = cp.clone();
+                c.mute = true;
+                c.outbox.clear();
+                let pending = std::mem::take(&mut self.core.outbox);
+                self.core = c;
+                self.replay_idx = 0;
+                while self.core.processed < target && self.step() {}
+                self.core.mute = false;
+                self.core.outbox = pending;
+            } else {
+                while self.core.processed < target && self.step() {}
+            }
+        }
+        let sync = Out::Sync {
+            now_ns: self.core.now().as_nanos(),
+            processed: self.core.processed,
+            inflight: self.inflight(),
+            links: self.core.link_infos(),
+        };
+        self.core.outbox.push(sync);
+        self.core.processed
+    }
+
+    /// Eventos pendientes para la UI.
+    pub fn drain(&mut self) -> Vec<Out> {
+        std::mem::take(&mut self.core.outbox)
+    }
+
+    pub fn complete(&self, device: &str, line: &str) -> Completion {
+        match self.core.devices.get(device).map(|d| d.role) {
+            Some(Role::Host) => Core::pc_complete(line),
+            Some(Role::Router | Role::Switch) => self.core.cli_complete(device, line),
+            _ => Completion {
+                line: line.to_owned(),
+                options: Vec::new(),
+            },
+        }
+    }
+
+    pub fn tables(&self, device: &str) -> Option<DeviceTables> {
+        self.core.tables(device)
     }
 
     /// Acceso al generador para los modelos de dispositivo.
     pub fn rng_mut(&mut self) -> &mut SimRng {
-        &mut self.rng
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use netsim_schema::{Locale, NewProject, to_json_pretty};
-
-    fn doc(seed: &str) -> String {
-        let p = ProjectFile::new_empty(&NewProject {
-            id: "p".into(),
-            title: "t".into(),
-            now_iso: "2026-11-23T00:00:00Z".into(),
-            locale: Locale::Es,
-            seed: seed.into(),
-            app_version: crate::ENGINE_VERSION.into(),
-        });
-        to_json_pretty(&p).expect("serializa")
-    }
-
-    #[test]
-    fn loads_valid_document() {
-        let mut e = Engine::new("x");
-        let s = e.load_json(&doc("s")).expect("carga");
-        assert_eq!(
-            s,
-            LoadSummary {
-                schema_version: 1,
-                devices: 0,
-                links: 0
-            }
-        );
-        assert!(e.project().is_some());
-    }
-
-    #[test]
-    fn failed_load_keeps_previous_document() {
-        let mut e = Engine::new("x");
-        e.load_json(&doc("s")).expect("carga");
-        let err = e.load_json("{}").expect_err("debe fallar");
-        assert_eq!(err, EngineError::Schema(SchemaError::WrongFormat));
-        assert!(e.project().is_some());
-    }
-
-    #[test]
-    fn rejects_broken_references() {
-        let mut v: serde_json::Value = serde_json::from_str(&doc("s")).expect("json");
-        v["groups"]["g"] = serde_json::json!({"id": "g", "name": "G", "members": ["ghost"]});
-        let err = Engine::new("x")
-            .load_json(&v.to_string())
-            .expect_err("debe fallar");
-        assert!(matches!(err, EngineError::Invalid(ref i) if i[0].code == "group-unknown-device"));
-        assert!(err.to_string().contains("1 problema"));
-    }
-
-    #[test]
-    fn advance_moves_clock_and_counts_events() {
-        let mut e = Engine::new("x");
-        assert_eq!(e.advance(SimTime::from_millis(16)), 1);
-        assert_eq!(e.advance(SimTime::from_millis(16)), 1);
-        assert_eq!(e.now(), SimTime::from_millis(32));
-        assert_eq!(e.processed(), 2);
-    }
-
-    #[test]
-    fn loading_resets_clock_and_reseeds() {
-        let mut a = Engine::new("ignored");
-        a.advance(SimTime::from_secs(1));
-        a.load_json(&doc("same")).expect("carga");
-        let mut b = Engine::new("other");
-        b.load_json(&doc("same")).expect("carga");
-        assert_eq!(a.now(), SimTime::ZERO);
-        assert_eq!(a.processed(), 0);
-        assert_eq!(a.rng_mut().next_u64(), b.rng_mut().next_u64());
+        &mut self.core.rng
     }
 }

@@ -5,11 +5,16 @@ import { CanvasView } from "../canvas/CanvasView.tsx";
 import { setLocale } from "../i18n/index.ts";
 import { useDiagnostics } from "../store/diagnostics.ts";
 import { applyThemeAttribute, usePrefs } from "../store/prefs.ts";
+import { BottomPanel } from "./BottomPanel.tsx";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { Inspector } from "./Inspector.tsx";
+import { Palette } from "./Palette.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import { Toasts } from "./Toasts.tsx";
 import { TopBar } from "./TopBar.tsx";
 import "./app.css";
+import "./panels.css";
 
 /** Lanza durante el render cuando el usuario pide probar la recuperación ante errores. */
 function CrashProbe() {
@@ -36,15 +41,27 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <div className="nl-shell">
         <TopBar />
-        <main className="nl-main">
-          <ErrorBoundary region="canvas" onReset={clearDiagnostics}>
-            <CrashProbe />
-            <CanvasView />
+        <div className="nl-workspace">
+          <Palette />
+          <div className="nl-center">
+            <main className="nl-main">
+              <ErrorBoundary region="canvas" onReset={clearDiagnostics}>
+                <CrashProbe />
+                <CanvasView />
+              </ErrorBoundary>
+            </main>
+            <ErrorBoundary region="panel">
+              <BottomPanel />
+            </ErrorBoundary>
+          </div>
+          <ErrorBoundary region="panel">
+            <Inspector />
           </ErrorBoundary>
-        </main>
+        </div>
         <StatusBar />
       </div>
       <Toasts />
+      <ConfirmDialog />
     </MotionConfig>
   );
 }

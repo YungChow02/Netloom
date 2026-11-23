@@ -13,6 +13,8 @@ export interface Toast {
   id: string;
   title: string;
   body: string;
+  /** Por defecto, error. */
+  kind?: "error" | "success" | "info";
 }
 
 interface ToastState {

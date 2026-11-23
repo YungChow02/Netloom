@@ -41,6 +41,19 @@ export function homeCamera(w: number, h: number): Camera {
 }
 
 /**
+ * Cámara que encuadra el rectángulo de mundo `b` en un viewport de `w` × `h`, sin pasar
+ * del 100 % (una topología pequeña no se agiganta).
+ */
+export function fitCamera(
+  b: { x: number; y: number; w: number; h: number },
+  w: number,
+  h: number,
+): Camera {
+  const zoom = clampZoom(Math.min(1, w / Math.max(1, b.w), h / Math.max(1, b.h)));
+  return { zoom, x: w / 2 - (b.x + b.w / 2) * zoom, y: h / 2 - (b.y + b.h / 2) * zoom };
+}
+
+/**
  * Factor de zoom para un evento de rueda. Normaliza líneas y páginas a píxeles y limita
  * cada evento para que una rueda "rápida" no salte varios niveles de golpe.
  */

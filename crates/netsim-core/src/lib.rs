@@ -7,11 +7,19 @@
 //!   `(tiempo, prioridad, secuencia)`.
 //! - Las colecciones con iteración observable son ordenadas (`BTreeMap`).
 
+pub mod addr;
+pub mod api;
+mod cli;
+mod core;
+mod device;
 mod engine;
+pub mod packet;
+mod pcshell;
 mod rng;
 mod sched;
 mod time;
 
+pub use api::{Command, Completion, DeviceTables, Out};
 pub use engine::{Engine, EngineError, LoadSummary};
 pub use rng::SimRng;
 pub use sched::{Priority, ScheduledEvent, Scheduler};
@@ -22,3 +30,9 @@ pub use netsim_schema::CURRENT_SCHEMA_VERSION;
 
 /// Versión del motor, igual a la del crate.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Retardo de propagación de cada cable.
+pub use crate::core::LINK_DELAY;
+
+#[cfg(test)]
+mod tests;

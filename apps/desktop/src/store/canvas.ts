@@ -4,6 +4,8 @@ export interface CanvasCommands {
   zoomIn: () => void;
   zoomOut: () => void;
   resetView: () => void;
+  /** Centro de la vista en coordenadas de mundo (para añadir dispositivos con un clic). */
+  viewCenter: () => { x: number; y: number };
 }
 
 interface CanvasState {

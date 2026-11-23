@@ -9,16 +9,30 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "language": "Language",
-    "diagnostics": "Test error recovery"
+    "diagnostics": "Test error recovery",
+    "file": "File and edit",
+    "mode": "Mode",
+    "modes": {
+      "realtime": "Real time",
+      "simulation": "Simulation"
+    }
   },
   "canvas": {
-    "label": "Topology canvas. Scroll to zoom, drag to pan, arrow keys to move.",
+    "label": "Topology canvas. Scroll to zoom, middle button or Space and drag to pan, arrow keys to move, Delete to remove.",
     "emptyTitle": "Your topology will appear here",
-    "emptyHint": "Scroll to zoom · Drag to pan · {{shortcut}} to reset the view",
+    "emptyHint": "Drag a PC, a switch or a router from the left. With the Cable tool (C), click two devices to join them.",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
-    "resetView": "Reset view",
-    "zoomLevel": "Zoom level: {{percent}}%"
+    "resetView": "Fit to view",
+    "zoomLevel": "Zoom level: {{percent}}%",
+    "minimap": "Minimap: click to move the view",
+    "connectFailed": {
+      "title": "Could not connect",
+      "same-device": "Pick two different devices.",
+      "no-free-port": "One of the devices has no free ports.",
+      "l2-loop": "That cable would create a loop between switches. Without STP (coming in Phase 3) it would cause a broadcast storm.",
+      "missing": "The device no longer exists."
+    }
   },
   "status": {
     "renderer": "Renderer: {{name}}",
@@ -39,7 +53,218 @@
     "engineTimeout": "The engine did not respond in time.",
     "regions": {
       "canvas": "the canvas",
+      "panel": "this panel",
       "app": "the app"
     }
+  },
+  "palette": {
+    "label": "Tools and devices",
+    "tools": "Tools",
+    "devices": "Devices",
+    "tool": {
+      "select": "Select",
+      "connect": "Cable"
+    },
+    "addHint": "{{device}}: drag it onto the canvas or click to add it"
+  },
+  "device": {
+    "kind": {
+      "pc": "PC",
+      "laptop": "Laptop",
+      "server": "Server",
+      "switch-l2": "Switch",
+      "switch-l3": "L3 switch",
+      "router": "Router",
+      "ap": "Access point",
+      "firewall": "Firewall",
+      "cloud": "Cloud"
+    }
+  },
+  "inspector": {
+    "label": "Properties",
+    "nothing": "Select a device or a cable to see its properties.",
+    "multi": "{{count}} devices selected",
+    "deleteSelection": "Delete selection",
+    "name": "Name",
+    "openConsole": "Open console",
+    "powered": "Powered on",
+    "ipConfig": "IP configuration",
+    "ip": "IPv4 address",
+    "mask": "Mask",
+    "gateway": "Default gateway",
+    "apply": "Apply",
+    "interfaces": "Interfaces",
+    "enabled": "Enabled",
+    "unassigned": "unassigned",
+    "routes": "Static routes",
+    "noRoutes": "No static routes.",
+    "removeRoute": "Remove route",
+    "network": "Network",
+    "nextHop": "Next hop",
+    "addRoute": "Add",
+    "tables": "Tables",
+    "macTable": "MAC table",
+    "arpTable": "ARP table",
+    "routingTable": "Routing table",
+    "empty": "Empty for now.",
+    "port": "Port",
+    "ports": "Ports",
+    "link": "Cable",
+    "cable": "Cable type",
+    "recommended": "recommended",
+    "deleteLink": "Delete cable",
+    "errors": {
+      "hostname": "Start with a letter; letters, digits and hyphens only (max 63).",
+      "bad-ip": "Invalid IPv4 address.",
+      "bad-mask": "Invalid mask.",
+      "not-host": "That is the network or broadcast address for the mask.",
+      "gw-subnet": "The gateway must be on the same network.",
+      "gw-self": "The gateway cannot be the device itself.",
+      "overlap": "Overlaps with the network on {{port}}.",
+      "not-network": "Not a network address for that mask."
+    }
+  },
+  "link": {
+    "state": {
+      "up": "Up",
+      "down": "Down",
+      "negotiating": "Negotiating",
+      "none": "No cable"
+    },
+    "reason": {
+      "admin-down": "an interface is shut down",
+      "powered-off": "a device is powered off",
+      "wrong-cable": "wrong cable type",
+      "media-mismatch": "the cable does not fit those ports",
+      "missing-device": "one end is missing",
+      "pending": "starting"
+    }
+  },
+  "cable": {
+    "copper-straight": "Copper straight-through",
+    "copper-cross": "Copper crossover"
+  },
+  "console": {
+    "input": "Command line",
+    "busy": "running… Ctrl+C to interrupt",
+    "device": "Device",
+    "choose": "Choose one…",
+    "hint": "Tab completes · ? shows help · ↑↓ history · cls clears",
+    "empty": "Choose a device or double-click it on the canvas."
+  },
+  "sim": {
+    "events": "Simulation events",
+    "noEvents": "No events yet. Ping from a PC console.",
+    "pickEvent": "Select an event to see the packet by layer.",
+    "direction": {
+      "in": "received",
+      "out": "sent",
+      "drop": "dropped"
+    },
+    "controls": "Playback controls",
+    "back": "Step back",
+    "pause": "Pause",
+    "play": "Play",
+    "forward": "Step forward",
+    "speed": "Speed",
+    "filter": "Filter by protocol",
+    "position": "Step {{step}} · {{time}}",
+    "realtimeHint": "Real time. Switch to Simulation to see packets step by step."
+  },
+  "bottom": {
+    "label": "Bottom panel",
+    "simulation": "Simulation",
+    "console": "Console",
+    "collapse": "Hide panel",
+    "expand": "Show panel"
+  },
+  "file": {
+    "untitled": "Untitled",
+    "discardTitle": "Discard changes?",
+    "discardBody": "“{{name}}” has unsaved changes that will be lost.",
+    "discard": "Discard",
+    "cancel": "Cancel",
+    "invalid": "The file is not valid: {{detail}}",
+    "openFailed": "Could not open",
+    "saved": "Saved",
+    "saveFailed": "Could not save",
+    "unknownTime": "unknown time",
+    "recoverTitle": "Unsaved work",
+    "recoverBody": "The last session closed with unsaved changes ({{when}}). Do you want to recover them?",
+    "recover": "Recover",
+    "discardRecovery": "Discard",
+    "new": "New",
+    "open": "Open",
+    "save": "Save",
+    "unsaved": "Unsaved changes"
+  },
+  "edit": {
+    "undo": "Undo",
+    "redo": "Redo"
+  },
+  "history": {
+    "add": "add device",
+    "connect": "connect",
+    "delete": "delete",
+    "move": "move",
+    "rename": "rename",
+    "ip": "change IP",
+    "ifaceUp": "enable interface",
+    "ifaceDown": "shut interface",
+    "routeAdd": "add route",
+    "routeDel": "remove route",
+    "cli": "console configuration",
+    "cable": "change cable",
+    "power": "power on or off"
+  },
+  "field": {
+    "dstMac": "Destination MAC",
+    "srcMac": "Source MAC",
+    "etherType": "EtherType",
+    "length": "Length (bytes)",
+    "operation": "Operation",
+    "senderMac": "Sender MAC",
+    "senderIp": "Sender IP",
+    "targetMac": "Target MAC",
+    "targetIp": "Target IP",
+    "srcIp": "Source IP",
+    "dstIp": "Destination IP",
+    "ttl": "TTL",
+    "protocol": "Protocol",
+    "id": "Identification",
+    "icmpType": "Type",
+    "icmpCode": "Code",
+    "ident": "Identifier",
+    "seq": "Sequence",
+    "quotedSrc": "Original packet source",
+    "quotedDst": "Original packet destination"
+  },
+  "decision": {
+    "sw-filter": "The destination is on the port it arrived on: dropped.",
+    "sw-forward": "Knows {{0}} from its MAC table: forwards only out {{1}}.",
+    "sw-flood-broadcast": "It is a broadcast: forwards it out every other active port ({{0}}).",
+    "sw-flood-unknown": "Unknown destination MAC: floods it out every other active port ({{0}}).",
+    "frame-not-for-me": "The frame is not addressed to this interface: dropped.",
+    "no-ip": "The interface has no IP address: dropped.",
+    "ip-not-for-me": "The packet is for {{0}}, not this device: dropped.",
+    "arp-no-ip": "An ARP arrives but the interface has no IP: ignored.",
+    "arp-not-for-me": "They ask for {{0}}, which is not this interface: ignored.",
+    "arp-reply-sent": "Someone looks for {{0}}: replies with its MAC to {{1}}.",
+    "arp-learned": "Learns that {{0}} is at {{1}}.",
+    "arp-request-sent": "Does not know the MAC of {{0}}: asks with ARP (broadcast).",
+    "arp-failed": "Nobody answered the ARP for {{0}}: queued packets are dropped.",
+    "link-down": "The cable on {{0}} is not up: cannot send.",
+    "port-down": "The receiving port is not up: dropped.",
+    "unsupported": "This device does not process traffic yet.",
+    "ttl-expired": "TTL expired: drops it and notifies {{0}}.",
+    "no-route": "No route to {{0}}: drops it and notifies the source.",
+    "ip-forward-direct": "{{0}} is on a connected network: delivers it out {{1}}.",
+    "ip-forward": "Towards {{0}}: forwards to {{1}} out {{2}}.",
+    "echo-request-received": "ICMP echo from {{0}}: replies.",
+    "no-route-back": "Does not know how to get back to {{0}}: cannot reply.",
+    "echo-reply-received": "The reply from {{0}} arrives.",
+    "ttl-exceeded-received": "{{0}} reports that the TTL expired.",
+    "unreachable-received": "{{0}} reports that the destination is unreachable.",
+    "echo-request-sent": "Sends an ICMP echo to {{0}} (sequence {{1}})."
   }
 }

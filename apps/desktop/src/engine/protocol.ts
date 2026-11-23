@@ -1,9 +1,25 @@
 /**
  * Contrato de mensajes entre la interfaz (hilo principal) y el motor (Web Worker).
- * Cada petición lleva un `id`; la respuesta repite ese `id`.
+ *
+ * - Peticiones con `id` → respuesta con el mismo `id`.
+ * - Órdenes sin respuesta (`post`): comandos del motor y controles de simulación.
+ * - Avisos del Worker sin `id`: eventos del motor y estado del reloj.
  */
+import type {
+  ClockState,
+  Completion,
+  DeviceTables,
+  EngineCommand,
+  EngineOut,
+  SimMode,
+} from "./types.ts";
 
-export type EngineRequestBody = { t: "hello" } | { t: "validate"; json: string };
+export type EngineRequestBody =
+  | { t: "hello" }
+  | { t: "validate"; json: string }
+  | { t: "load"; json: string }
+  | { t: "complete"; device: string; line: string }
+  | { t: "tables"; device: string };
 
 export type EngineRequest = EngineRequestBody & { id: number };
 
@@ -20,7 +36,29 @@ export interface ValidateResult {
   links: number;
 }
 
-export type EngineResult = HelloResult | ValidateResult;
+export interface LoadResult {
+  t: "load";
+  schemaVersion: number;
+  devices: number;
+  links: number;
+}
+
+export interface CompleteResult {
+  t: "complete";
+  completion: Completion;
+}
+
+export interface TablesResult {
+  t: "tables";
+  tables: DeviceTables | null;
+}
+
+export type EngineResult =
+  | HelloResult
+  | ValidateResult
+  | LoadResult
+  | CompleteResult
+  | TablesResult;
 
 export interface EngineIssue {
   code: string;
@@ -37,6 +75,27 @@ export interface EngineFailure {
 export type EngineResponse =
   | { id: number; ok: true; result: EngineResult }
   | { id: number; ok: false; error: EngineFailure };
+
+/** Órdenes sin respuesta. */
+export type EnginePost =
+  | { t: "cmd"; cmd: EngineCommand }
+  | { t: "set-mode"; mode: SimMode }
+  | { t: "play" }
+  | { t: "pause" }
+  | { t: "step-forward" }
+  | { t: "step-back" }
+  | { t: "seek"; step: number }
+  | { t: "set-speed"; speed: number };
+
+/** Mensajes del hilo principal al Worker. */
+export type ToWorker = EngineRequest | { post: EnginePost };
+
+/** Aviso del Worker con los eventos acumulados desde el último tick. */
+export interface EngineBatch {
+  batch: true;
+  events: EngineOut[];
+  clock: ClockState;
+}
 
 /** Mapa del tipo de petición a su resultado, para tipar `request()`. */
 export type ResultFor<T extends EngineRequestBody["t"]> = Extract<EngineResult, { t: T }>;
@@ -69,4 +128,8 @@ export function isEngineResponse(v: unknown): v is EngineResponse {
   return (
     !!v && typeof v === "object" && typeof (v as { id?: unknown }).id === "number" && "ok" in v
   );
+}
+
+export function isEngineBatch(v: unknown): v is EngineBatch {
+  return !!v && typeof v === "object" && (v as { batch?: unknown }).batch === true;
 }

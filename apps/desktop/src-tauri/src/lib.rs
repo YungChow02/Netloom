@@ -1,14 +1,68 @@
 //! Proceso nativo de Netloom.
 //!
-//! Responsabilidades en la Fase 0:
+//! Responsabilidades:
 //! - registro de errores en archivo con rotación (plugin de log), compartido con la UI;
 //! - un gancho de pánico que registra el fallo antes de que el proceso termine;
-//! - información de diagnóstico para la UI.
+//! - abrir y guardar proyectos con escritura atómica, y el autoguardado de recuperación.
 //!
 //! El cálculo de la simulación no vive aquí: corre en un Web Worker (WASM).
 
+mod files;
+
+use std::path::PathBuf;
+
 use serde::Serialize;
+use tauri::Manager;
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
+
+fn autosave_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|p| files::autosave_dir(&p))
+        .map_err(|e| e.to_string())
+}
+
+// Tauri deserializa los argumentos en valores propios: no pueden ser referencias.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn read_project(path: String) -> Result<String, String> {
+    files::read_project(&PathBuf::from(path))
+}
+
+// Tauri deserializa los argumentos en valores propios: no pueden ser referencias.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn write_project(path: String, contents: String) -> Result<(), String> {
+    files::write_atomic(&PathBuf::from(&path), contents.as_bytes()).map_err(|e| {
+        log::error!("no se pudo guardar {path}: {e}");
+        e.to_string()
+    })
+}
+
+// Tauri deserializa los argumentos en valores propios: no pueden ser referencias.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn autosave_write(
+    app: tauri::AppHandle,
+    contents: String,
+    source: Option<String>,
+) -> Result<(), String> {
+    files::autosave_write(&autosave_dir(&app)?, &contents, source)
+}
+
+// Tauri deserializa los argumentos en valores propios: no pueden ser referencias.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn autosave_read(app: tauri::AppHandle) -> Result<Option<files::Autosave>, String> {
+    files::autosave_read(&autosave_dir(&app)?)
+}
+
+// Tauri deserializa los argumentos en valores propios: no pueden ser referencias.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn autosave_clear(app: tauri::AppHandle) -> Result<(), String> {
+    files::autosave_clear(&autosave_dir(&app)?)
+}
 
 /// Información que la UI muestra en "Diagnóstico".
 #[derive(Debug, Serialize)]
@@ -67,7 +121,15 @@ pub fn run() {
 
     let result = tauri::Builder::default()
         .plugin(log_plugin)
-        .invoke_handler(tauri::generate_handler![app_info])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            read_project,
+            write_project,
+            autosave_write,
+            autosave_read,
+            autosave_clear
+        ])
         .run(tauri::generate_context!());
 
     if let Err(err) = result {

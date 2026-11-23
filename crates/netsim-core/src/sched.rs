@@ -30,7 +30,7 @@ pub struct ScheduledEvent<E> {
     pub event: E,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Entry<E> {
     at: SimTime,
     priority: Priority,
@@ -63,7 +63,7 @@ impl<E> Ord for Entry<E> {
 }
 
 /// Cola de eventos con reloj virtual monótono.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Scheduler<E> {
     now: SimTime,
     next_seq: u64,
@@ -117,6 +117,11 @@ impl<E> Scheduler<E> {
         self.schedule_at(self.now + delay, priority, event)
     }
 
+    /// Adelanta el reloj sin procesar eventos (nunca lo atrasa).
+    pub fn advance_to(&mut self, t: SimTime) {
+        self.now = self.now.max(t);
+    }
+
     /// Instante del próximo evento, si hay alguno.
     pub fn peek_time(&self) -> Option<SimTime> {
         self.heap.peek().map(|e| e.at)
@@ -125,7 +130,7 @@ impl<E> Scheduler<E> {
     /// Saca el próximo evento y adelanta el reloj hasta su instante.
     pub fn pop(&mut self) -> Option<ScheduledEvent<E>> {
         let e = self.heap.pop()?;
-        self.now = e.at;
+        self.now = self.now.max(e.at);
         Some(ScheduledEvent {
             at: e.at,
             priority: e.priority,

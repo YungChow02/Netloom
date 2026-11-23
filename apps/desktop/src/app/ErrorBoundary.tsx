@@ -3,7 +3,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { reportError } from "../lib/errors.ts";
 
-export type RegionName = "canvas" | "app";
+export type RegionName = "canvas" | "panel" | "app";
 
 interface Props {
   region: RegionName;

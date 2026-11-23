@@ -18,47 +18,50 @@ Todas comprobadas el **2026-11-23** contra la fuente oficial indicada. Las versi
 
 ## Dependencias JavaScript
 
-| Paquete                             | Versión    | Mínimo pedido | Nota                                      |
-| ----------------------------------- | ---------- | ------------- | ----------------------------------------- |
-| react / react-dom                   | 19.3.1     | 19.3          |                                           |
-| babel-plugin-react-compiler         | 1.0.0      | —             | React Compiler, vía su preset estable     |
-| @vitejs/plugin-react                | 6.3.0      | —             |                                           |
-| @rolldown/plugin-babel              | 0.3.1      | —             | ejecuta React Compiler dentro de Rolldown |
-| @babel/core                         | 8.1.3      | —             |                                           |
-| typescript                          | 7.0.2      | 7             | compilador nativo, modo estricto          |
-| vite                                | 8.3.8      | 8             | con Rolldown                              |
-| pixi.js                             | 8.23.0     | última 8.x    | WebGPU con respaldo a WebGL               |
-| motion                              | 14.14.0    | —             | importado desde `motion/react`            |
-| zustand                             | 5.1.0      | —             |                                           |
-| i18next                             | **27.2.4** | —             | ver nota 1                                |
-| react-i18next                       | 18.0.3     | —             |                                           |
-| @tauri-apps/api                     | 2.12.5     | 2.12          |                                           |
-| @tauri-apps/cli                     | 2.12.6     | 2.12          |                                           |
-| @tauri-apps/plugin-log              | 2.10.2     | —             |                                           |
-| vitest / @vitest/coverage-v8        | 5.1.1      | última        |                                           |
-| @playwright/test                    | 1.65.1     | última        |                                           |
-| jsdom                               | 31.0.1     | —             | entorno de pruebas de componentes         |
-| @testing-library/react              | 16.3.3     | —             |                                           |
-| @testing-library/dom                | 10.4.2     | —             |                                           |
-| @biomejs/biome                      | 2.6.8      | —             | lint y formato (ver nota 2)               |
-| @fontsource-variable/inter          | 5.3.0      | —             | fuentes embebidas, sin red                |
-| @fontsource-variable/jetbrains-mono | 5.3.0      | —             |                                           |
-| @types/react / @types/react-dom     | 19.3.0     | —             |                                           |
-| @types/node                         | 26.6.6     | —             |                                           |
+| Paquete                             | Versión    | Mínimo pedido | Nota                                       |
+| ----------------------------------- | ---------- | ------------- | ------------------------------------------ |
+| react / react-dom                   | 19.3.1     | 19.3          |                                            |
+| babel-plugin-react-compiler         | 1.0.0      | —             | React Compiler, vía su preset estable      |
+| @vitejs/plugin-react                | 6.3.0      | —             |                                            |
+| @rolldown/plugin-babel              | 0.3.1      | —             | ejecuta React Compiler dentro de Rolldown  |
+| @babel/core                         | 8.1.3      | —             |                                            |
+| typescript                          | 7.0.2      | 7             | compilador nativo, modo estricto           |
+| vite                                | 8.3.8      | 8             | con Rolldown                               |
+| pixi.js                             | 8.23.0     | última 8.x    | WebGPU con respaldo a WebGL                |
+| motion                              | 14.14.0    | —             | importado desde `motion/react`             |
+| zustand                             | 5.1.0      | —             |                                            |
+| i18next                             | **27.2.4** | —             | ver nota 1                                 |
+| immer                               | 11.2.10    | —             | deshacer/rehacer con parches (Fase 1)      |
+| @tauri-apps/plugin-dialog           | 2.8.4      | —             | diálogos nativos de abrir/guardar (Fase 1) |
+| react-i18next                       | 18.0.3     | —             |                                            |
+| @tauri-apps/api                     | 2.12.5     | 2.12          |                                            |
+| @tauri-apps/cli                     | 2.12.6     | 2.12          |                                            |
+| @tauri-apps/plugin-log              | 2.10.2     | —             |                                            |
+| vitest / @vitest/coverage-v8        | 5.1.1      | última        |                                            |
+| @playwright/test                    | 1.65.1     | última        |                                            |
+| jsdom                               | 31.0.1     | —             | entorno de pruebas de componentes          |
+| @testing-library/react              | 16.3.3     | —             |                                            |
+| @testing-library/dom                | 10.4.2     | —             |                                            |
+| @biomejs/biome                      | 2.6.8      | —             | lint y formato (ver nota 2)                |
+| @fontsource-variable/inter          | 5.3.0      | —             | fuentes embebidas, sin red                 |
+| @fontsource-variable/jetbrains-mono | 5.3.0      | —             |                                            |
+| @types/react / @types/react-dom     | 19.3.0     | —             |                                            |
+| @types/node                         | 26.6.6     | —             |                                            |
 
 ## Dependencias Rust
 
-| Crate              | Versión           | Mínimo pedido |
-| ------------------ | ----------------- | ------------- |
-| tauri              | 2.12.7            | 2.12          |
-| tauri-build        | 2.7.6             | —             |
-| tauri-plugin-log   | 2.10.2            | —             |
-| wasm-bindgen       | 0.2.130           | —             |
-| serde / serde_json | 1.0.229 / 1.0.154 | —             |
-| thiserror          | 2.0.21            | —             |
-| log                | 0.4.35            | —             |
-| ts-rs              | 12.0.1            | —             |
-| proptest           | 1.12.0            | —             |
+| Crate               | Versión           | Mínimo pedido |
+| ------------------- | ----------------- | ------------- |
+| tauri               | 2.12.7            | 2.12          |
+| tauri-build         | 2.7.6             | —             |
+| tauri-plugin-log    | 2.10.2            | —             |
+| tauri-plugin-dialog | 2.8.4             | —             |
+| wasm-bindgen        | 0.2.130           | —             |
+| serde / serde_json  | 1.0.229 / 1.0.154 | —             |
+| thiserror           | 2.0.21            | —             |
+| log                 | 0.4.35            | —             |
+| ts-rs               | 12.0.1            | —             |
+| proptest            | 1.12.0            | —             |
 
 ## GitHub Actions (CI)
 

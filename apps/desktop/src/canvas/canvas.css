@@ -9,9 +9,18 @@
 .nl-canvas__host {
   position: absolute;
   inset: 0;
-  cursor: grab;
+  cursor: default;
   touch-action: none;
   outline: none;
+}
+.nl-canvas__host[data-hover="device"] {
+  cursor: pointer;
+}
+.nl-canvas[data-tool="connect"] .nl-canvas__host {
+  cursor: crosshair;
+}
+.nl-canvas__host[data-pan-ready="true"] {
+  cursor: grab;
 }
 .nl-canvas__host[data-dragging="true"] {
   cursor: grabbing;
@@ -57,5 +66,15 @@
 
 .nl-canvas__empty-hint {
   margin: 0;
+  max-width: 420px;
   font-size: var(--nl-text-sm);
+}
+
+.nl-minimap {
+  position: absolute;
+  right: var(--nl-space-3);
+  bottom: var(--nl-space-3);
+  border-radius: var(--nl-radius-md);
+  cursor: pointer;
+  touch-action: none;
 }

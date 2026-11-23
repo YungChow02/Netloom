@@ -1,4 +1,4 @@
-import { AlertIcon, CloseIcon, motion as tokens } from "@netloom/design-system";
+import { AlertIcon, CheckIcon, CloseIcon, motion as tokens } from "@netloom/design-system";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,22 +13,24 @@ function ToastItem({ toast }: { toast: Toast }) {
     return () => clearTimeout(timer);
   }, [dismiss, toast.id]);
 
+  const kind = toast.kind ?? "error";
   return (
     <motion.li
       layout
       className="nl-toast nl-glass"
+      data-kind={kind}
       initial={{ opacity: 0, y: 12, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98, transition: { duration: tokens.duration.fast / 1000 } }}
       transition={tokens.spring.snappy}
     >
       <span className="nl-toast__icon">
-        <AlertIcon size={18} />
+        {kind === "success" ? <CheckIcon size={18} /> : <AlertIcon size={18} />}
       </span>
       <div className="nl-toast__text">
         <strong>{toast.title}</strong>
         <span>{toast.body}</span>
-        <code className="nl-toast__id">{toast.id}</code>
+        {kind === "error" ? <code className="nl-toast__id">{toast.id}</code> : null}
       </div>
       <button
         type="button"

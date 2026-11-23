@@ -4,6 +4,7 @@
  * información por sí solo, pasa `title`.
  */
 import type { ReactNode, SVGProps } from "react";
+import { GLYPHS, type GlyphName } from "./glyphs.ts";
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "children"> {
   size?: number;
@@ -112,25 +113,128 @@ export const CloseIcon = (p: IconProps) => (
 
 /* ---- Dispositivos ---- */
 
-export const RouterGlyph = (p: IconProps) => (
+function Glyph({ glyph, ...p }: IconProps & { glyph: GlyphName }) {
+  return (
+    <Icon {...p}>
+      {GLYPHS[glyph].map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </Icon>
+  );
+}
+
+export const RouterGlyph = (p: IconProps) => <Glyph {...p} glyph="router" />;
+export const SwitchGlyph = (p: IconProps) => <Glyph {...p} glyph="switch" />;
+export const PcGlyph = (p: IconProps) => <Glyph {...p} glyph="pc" />;
+
+/* ---- Herramientas y acciones ---- */
+
+export const PointerIcon = (p: IconProps) => (
   <Icon {...p}>
-    <ellipse cx="12" cy="9" rx="8.5" ry="3.5" />
-    <path d="M3.5 9v5c0 1.9 3.8 3.5 8.5 3.5s8.5-1.6 8.5-3.5V9" />
-    <path d="m9 8 1.5 1L9 10M15 8l-1.5 1L15 10" />
+    <path d="M5 3l14 7-6.5 1.8L9.7 18.5z" />
   </Icon>
 );
 
-export const SwitchGlyph = (p: IconProps) => (
+export const CableIcon = (p: IconProps) => (
   <Icon {...p}>
-    <rect x="2.5" y="7" width="19" height="10" rx="2" />
-    <path d="M6 12h12M15.5 10l2.5 2-2.5 2M8.5 10 6 12l2.5 2" />
+    <path d="M5 19c4-1 3-7 7-7s3 6 7 5" />
+    <circle cx="5" cy="19" r="2" />
+    <circle cx="19" cy="17" r="2" />
+    <path d="M10 5h4M12 3v4" />
   </Icon>
 );
 
-export const PcGlyph = (p: IconProps) => (
+export const UndoIcon = (p: IconProps) => (
   <Icon {...p}>
-    <rect x="3" y="4" width="14" height="10" rx="1.5" />
-    <path d="M7 18h6M10 14v4" />
-    <rect x="19" y="6" width="2.5" height="12" rx="1" />
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </Icon>
+);
+
+export const RedoIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+  </Icon>
+);
+
+export const FileNewIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5M12 11v6M9 14h6" />
+  </Icon>
+);
+
+export const FolderIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </Icon>
+);
+
+export const SaveIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+    <path d="M7 3v5h8V3M7 21v-7h10v7" />
+  </Icon>
+);
+
+export const PlayIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M7 4.5v15l12-7.5z" />
+  </Icon>
+);
+
+export const PauseIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 5v14M16 5v14" />
+  </Icon>
+);
+
+export const StepForwardIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 5v14l9-7zM18 5v14" />
+  </Icon>
+);
+
+export const StepBackIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M18 5v14l-9-7zM6 5v14" />
+  </Icon>
+);
+
+export const TerminalIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="m7 9 3 3-3 3M13 15h4" />
+  </Icon>
+);
+
+export const PulseIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 12h4l2-5 4 10 2-5h6" />
+  </Icon>
+);
+
+export const TrashIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+  </Icon>
+);
+
+export const PlusIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+);
+
+export const CheckIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </Icon>
+);
+
+export const ChevronDownIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m6 9 6 6 6-6" />
   </Icon>
 );

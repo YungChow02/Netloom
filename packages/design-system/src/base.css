@@ -61,11 +61,11 @@ body {
     border-color var(--nl-duration-fast) var(--nl-ease-standard),
     transform var(--nl-duration-instant) var(--nl-ease-standard);
 }
-.nl-button:hover {
+.nl-button:hover:not(:disabled) {
   background: var(--nl-surface-sunken);
   border-color: var(--nl-border-strong);
 }
-.nl-button:active {
+.nl-button:active:not(:disabled) {
   transform: scale(0.97);
 }
 .nl-button[data-variant="primary"] {
@@ -73,14 +73,14 @@ body {
   border-color: transparent;
   color: var(--nl-text-on-accent);
 }
-.nl-button[data-variant="primary"]:hover {
+.nl-button[data-variant="primary"]:hover:not(:disabled) {
   background: var(--nl-accent-hover);
 }
 .nl-button[data-variant="ghost"] {
   background: transparent;
   border-color: transparent;
 }
-.nl-button[data-variant="ghost"]:hover {
+.nl-button[data-variant="ghost"]:hover:not(:disabled) {
   background: var(--nl-surface-sunken);
 }
 .nl-button[data-size="icon"] {
@@ -92,9 +92,107 @@ body {
   color: var(--nl-accent-text);
   border-color: transparent;
 }
+.nl-button[data-variant="danger"] {
+  background: var(--nl-danger-soft);
+  border-color: transparent;
+  color: var(--nl-danger);
+}
+.nl-button[data-variant="danger"]:hover:not(:disabled) {
+  border-color: var(--nl-danger);
+}
 .nl-button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* ---- Campo de texto ---- */
+.nl-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--nl-space-2);
+  border: 1px solid var(--nl-border);
+  border-radius: var(--nl-radius-md);
+  background: var(--nl-surface);
+  color: var(--nl-text);
+  font: inherit;
+  transition: border-color var(--nl-duration-fast) var(--nl-ease-standard);
+}
+.nl-input[data-mono="true"],
+.nl-input[data-mono] {
+  font-family: var(--nl-font-mono);
+  font-size: var(--nl-text-sm);
+}
+.nl-input:hover {
+  border-color: var(--nl-border-strong);
+}
+.nl-input:focus-visible {
+  outline: 2px solid var(--nl-focus-ring);
+  outline-offset: -1px;
+}
+.nl-input[aria-invalid="true"] {
+  border-color: var(--nl-danger);
+}
+
+/* ---- Interruptor (checkbox con estilo) ---- */
+.nl-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nl-space-2);
+  cursor: pointer;
+  user-select: none;
+}
+.nl-switch input {
+  appearance: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  border-radius: var(--nl-radius-full);
+  background: var(--nl-border-strong);
+  cursor: pointer;
+  transition: background-color var(--nl-duration-fast) var(--nl-ease-standard);
+}
+.nl-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: var(--nl-shadow-sm);
+  transition: transform var(--nl-duration-fast) var(--nl-ease-standard);
+}
+.nl-switch input:checked {
+  background: var(--nl-accent);
+}
+.nl-switch input:checked::after {
+  transform: translateX(12px);
+}
+.nl-switch input:focus-visible {
+  outline: 2px solid var(--nl-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ---- Chip conmutable ---- */
+.nl-chip {
+  height: 24px;
+  padding: 0 var(--nl-space-2);
+  border: 1px solid var(--nl-border);
+  border-radius: var(--nl-radius-full);
+  background: transparent;
+  color: var(--nl-text-muted);
+  font: inherit;
+  font-size: var(--nl-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.nl-chip[aria-pressed="true"] {
+  background: var(--nl-accent-soft);
+  border-color: transparent;
+  color: var(--nl-accent-text);
 }
 
 /* ---- Control segmentado ---- */
