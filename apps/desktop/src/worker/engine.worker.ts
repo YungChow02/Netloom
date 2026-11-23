@@ -11,7 +11,12 @@ import {
 } from "../engine/protocol.ts";
 import { SimRunner } from "../engine/runner.ts";
 import type { Completion, DeviceTables } from "../engine/types.ts";
-import init, { Engine, engineVersion, schemaVersion } from "../engine/wasm-pkg/netsim_wasm.js";
+import init, {
+  Engine,
+  engineVersion,
+  normalizeJson,
+  schemaVersion,
+} from "../engine/wasm-pkg/netsim_wasm.js";
 
 const TICK_MS = 16;
 
@@ -38,13 +43,16 @@ function handle(req: EngineRequest): EngineResult {
     case "hello":
       return { t: "hello", engineVersion: engineVersion(), schemaVersion: schemaVersion() };
     case "validate": {
+      // Migra y valida (lanza si no es válido), y comprueba que el motor lo carga.
+      const normalized = normalizeJson(req.json);
       const probe = new Engine("validate");
       try {
-        const summary = JSON.parse(probe.loadJson(req.json)) as Omit<
-          Extract<EngineResult, { t: "validate" }>,
-          "t"
-        >;
-        return { t: "validate", ...summary };
+        const summary = JSON.parse(probe.loadJson(normalized)) as {
+          schemaVersion: number;
+          devices: number;
+          links: number;
+        };
+        return { t: "validate", ...summary, normalized };
       } finally {
         probe.free();
       }

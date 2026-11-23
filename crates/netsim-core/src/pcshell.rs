@@ -2,13 +2,12 @@
 
 use std::fmt::Write as _;
 
-use crate::addr::parse_ipv4;
 use crate::api::Completion;
 use crate::cli::complete_with;
 use crate::core::{Core, tr};
-use crate::device::PingStyle;
+use crate::device::{AfterResolve, PingStyle};
 
-const COMMANDS: &[&str] = &["arp", "help", "ipconfig", "ping"];
+const COMMANDS: &[&str] = &["arp", "help", "ipconfig", "nslookup", "ping"];
 const MAX_PING_COUNT: u16 = 100;
 
 impl Core {
@@ -29,12 +28,21 @@ impl Core {
         complete_with(line, words[0], opts)
     }
 
+    fn busy(&self, dev: &str) -> bool {
+        self.devices.get(dev).is_none_or(|d| {
+            d.ping.is_some()
+                || d.resolves
+                    .values()
+                    .any(|r| !matches!(r.then, AfterResolve::Browse { .. }))
+                || d.dhcp_clients.values().any(|c| c.notify)
+        })
+    }
+
+    // Despachador de órdenes del símbolo del sistema.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn pc_input(&mut self, dev: &str, line: &str) {
         let lang = self.lang;
-        let Some(d) = self.devices.get(dev) else {
-            return;
-        };
-        if d.ping.is_some() {
+        if self.busy(dev) {
             return;
         }
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -52,19 +60,42 @@ impl Core {
                         "Show the IP configuration",
                     ),
                     (
-                        "ping <IP> [-n N]",
+                        "ipconfig /renew",
+                        "Pide una dirección por DHCP",
+                        "Request an address via DHCP",
+                    ),
+                    (
+                        "ipconfig /release",
+                        "Libera la dirección DHCP",
+                        "Release the DHCP address",
+                    ),
+                    (
+                        "ping <IP|nombre> [-n N]",
                         "Comprueba la conectividad con eco ICMP",
                         "Test connectivity with ICMP echo",
+                    ),
+                    (
+                        "nslookup <nombre>",
+                        "Pregunta al servidor DNS",
+                        "Query the DNS server",
                     ),
                     ("arp -a", "Muestra la caché ARP", "Show the ARP cache"),
                     ("arp -d", "Vacía la caché ARP", "Clear the ARP cache"),
                     ("cls", "Limpia la pantalla", "Clear the screen"),
                 ] {
-                    let _ = writeln!(s, "  {c:<20}{}", tr(lang, es, en));
+                    let _ = writeln!(s, "  {c:<26}{}", tr(lang, es, en));
                 }
                 s
             }
-            "ipconfig" => self.ipconfig(dev),
+            "ipconfig" => match words.get(1).map(|w| w.to_ascii_lowercase()).as_deref() {
+                None | Some("/all") => self.ipconfig(dev),
+                Some("/renew") => self.ipconfig_renew(dev),
+                Some("/release") => self.ipconfig_release(dev),
+                _ => format!(
+                    "{}: ipconfig [/renew | /release]\n",
+                    tr(lang, "Uso", "Usage")
+                ),
+            },
             "arp" => match words.get(1).map(|w| w.to_ascii_lowercase()).as_deref() {
                 Some("-a") => self.arp_listing(dev),
                 Some("-d") => {
@@ -76,20 +107,47 @@ impl Core {
                 _ => format!("{}: arp -a | arp -d\n", tr(lang, "Uso", "Usage")),
             },
             "ping" => match parse_ping_args(&words[1..]) {
-                Ok((ip, count)) => match self.start_ping(dev, ip, count, PingStyle::Host) {
-                    Err("no-ip") => format!(
-                        "{}\n",
-                        tr(
-                            lang,
-                            "Este equipo no tiene dirección IP. Configúrala en el panel del dispositivo.",
-                            "This device has no IP address. Set it in the device panel."
+                Ok((target, count)) => {
+                    if self
+                        .devices
+                        .get(dev)
+                        .is_some_and(|d| d.l3.iter().all(|x| x.addr.is_none()))
+                    {
+                        format!(
+                            "{}\n",
+                            tr(
+                                lang,
+                                "Este equipo no tiene dirección IP. Configúrala en el panel o usa ipconfig /renew si es DHCP.",
+                                "This device has no IP address. Set it in the panel or use ipconfig /renew for DHCP."
+                            )
                         )
-                    ),
-                    Ok(()) | Err(_) => String::new(),
-                },
+                    } else {
+                        self.start_resolve(
+                            dev,
+                            &target,
+                            AfterResolve::Ping {
+                                count,
+                                style: PingStyle::Host,
+                            },
+                        );
+                        return;
+                    }
+                }
                 Err(()) => format!(
-                    "{}: ping <IP> [-n 1-{MAX_PING_COUNT}]\n",
-                    tr(lang, "Uso", "Usage")
+                    "{}: ping <IP|{}> [-n 1-{MAX_PING_COUNT}]\n",
+                    tr(lang, "Uso", "Usage"),
+                    tr(lang, "nombre", "name")
+                ),
+            },
+            "nslookup" => match words.get(1) {
+                Some(name) if words.len() == 2 => {
+                    self.start_resolve(dev, name, AfterResolve::Lookup);
+                    return;
+                }
+                _ => format!(
+                    "{}: nslookup <{}>\n",
+                    tr(lang, "Uso", "Usage"),
+                    tr(lang, "nombre", "name")
                 ),
             },
             _ => format!(
@@ -113,15 +171,33 @@ impl Core {
         let Some(d) = self.devices.get(dev) else {
             return String::new();
         };
+        let none = tr(lang, "(sin configurar)", "(not set)");
         let mut s = String::new();
-        for p in &d.ports {
-            let _ = writeln!(s, "\n{} {}:", tr(lang, "Adaptador", "Adapter"), p.name);
-            let none = tr(lang, "(sin configurar)", "(not set)");
-            let (ip, mask) = p.addr.map_or_else(
-                || (none.to_owned(), none.to_owned()),
+        for x in &d.l3 {
+            let origin = if x.dhcp { " (DHCP)" } else { "" };
+            let _ = writeln!(
+                s,
+                "\n{} {}{origin}:",
+                tr(lang, "Adaptador", "Adapter"),
+                x.name
+            );
+            let (ip, mask) = x.addr.map_or_else(
+                || {
+                    let why = if x.dhcp {
+                        tr(lang, "(esperando a DHCP)", "(waiting for DHCP)")
+                    } else {
+                        none
+                    };
+                    (why.to_owned(), none.to_owned())
+                },
                 |a| (a.ip.to_string(), a.prefix().mask().to_string()),
             );
-            let gw = d.gateway.map_or_else(|| none.to_owned(), |g| g.to_string());
+            let gw = d
+                .gateway()
+                .map_or_else(|| none.to_owned(), |g| g.to_string());
+            let dns = d
+                .dns_server()
+                .map_or_else(|| none.to_owned(), |g| g.to_string());
             let _ = writeln!(
                 s,
                 "   {:<22}{ip}",
@@ -137,14 +213,93 @@ impl Core {
                 "   {:<22}{gw}",
                 tr(lang, "Puerta de enlace", "Default gateway")
             );
+            let _ = writeln!(s, "   {:<22}{dns}", tr(lang, "Servidor DNS", "DNS server"));
             let _ = writeln!(
                 s,
                 "   {:<22}{}",
                 tr(lang, "Dirección física", "Physical address"),
-                p.mac
+                x.mac
             );
         }
         s
+    }
+
+    fn ipconfig_renew(&mut self, dev: &str) -> String {
+        let lang = self.lang;
+        let ifaces: Vec<usize> = self.devices.get(dev).map_or_default(|d| {
+            d.l3.iter()
+                .enumerate()
+                .filter(|(_, x)| x.dhcp)
+                .map(|(i, _)| i)
+                .collect()
+        });
+        if ifaces.is_empty() {
+            return format!(
+                "{}\n",
+                tr(
+                    lang,
+                    "Ningún adaptador usa DHCP. Actívalo en el panel del dispositivo.",
+                    "No adapter uses DHCP. Enable it in the device panel."
+                )
+            );
+        }
+        for i in ifaces {
+            if let Some(d) = self.devices.get_mut(dev)
+                && let Some(x) = d.l3.get_mut(i)
+            {
+                x.addr = None;
+            }
+            self.dhcp_start(dev, i, true);
+        }
+        String::new()
+    }
+
+    fn ipconfig_release(&mut self, dev: &str) -> String {
+        let lang = self.lang;
+        let Some(d) = self.devices.get_mut(dev) else {
+            return String::new();
+        };
+        let mut n = 0;
+        for (i, x) in d.l3.iter_mut().enumerate() {
+            if x.dhcp && x.addr.is_some() {
+                x.addr = None;
+                d.dhcp_clients.remove(&i);
+                n += 1;
+            }
+        }
+        // Que el cliente no vuelva a pedir solo hasta un /renew o un cambio de enlace.
+        for (i, x) in d.l3.iter().enumerate() {
+            if x.dhcp {
+                d.dhcp_clients.insert(
+                    i,
+                    crate::device::DhcpClient {
+                        state: crate::device::DhcpState::Selecting,
+                        xid: 0,
+                        attempts: 0,
+                        server: std::net::Ipv4Addr::UNSPECIFIED,
+                        offered: std::net::Ipv4Addr::UNSPECIFIED,
+                        gateway: None,
+                        dns: None,
+                        notify: false,
+                    },
+                );
+            }
+        }
+        if n == 0 {
+            format!(
+                "{}\n",
+                tr(
+                    lang,
+                    "No había ninguna dirección DHCP que liberar.",
+                    "There was no DHCP address to release."
+                )
+            )
+        } else {
+            format!(
+                "{}\n",
+                tr(lang, "Dirección DHCP liberada.", "DHCP address released.")
+            )
+        }
     }
 
     fn arp_listing(&self, dev: &str) -> String {
@@ -168,9 +323,9 @@ impl Core {
     }
 }
 
-/// `ping 10.0.0.1`, `ping -n 2 10.0.0.1`, `ping 10.0.0.1 -n 2`.
-fn parse_ping_args(args: &[&str]) -> Result<(std::net::Ipv4Addr, u16), ()> {
-    let mut ip = None;
+/// `ping 10.0.0.1`, `ping -n 2 web.lab`, `ping 10.0.0.1 -n 2`.
+fn parse_ping_args(args: &[&str]) -> Result<(String, u16), ()> {
+    let mut target = None;
     let mut count = 4;
     let mut i = 0;
     while i < args.len() {
@@ -181,14 +336,14 @@ fn parse_ping_args(args: &[&str]) -> Result<(std::net::Ipv4Addr, u16), ()> {
                 .filter(|n| (1..=MAX_PING_COUNT).contains(n))
                 .ok_or(())?;
             i += 2;
-        } else if ip.is_none() {
-            ip = Some(parse_ipv4(args[i]).ok_or(())?);
+        } else if target.is_none() && !args[i].starts_with('-') {
+            target = Some(args[i].to_owned());
             i += 1;
         } else {
             return Err(());
         }
     }
-    Ok((ip.ok_or(())?, count))
+    Ok((target.ok_or(())?, count))
 }
 
 #[cfg(test)]
@@ -197,20 +352,19 @@ mod tests {
 
     #[test]
     fn ping_args() {
-        let ip = |s: &str| s.parse::<std::net::Ipv4Addr>().expect("ip");
-        assert_eq!(parse_ping_args(&["10.0.0.1"]), Ok((ip("10.0.0.1"), 4)));
+        assert_eq!(parse_ping_args(&["10.0.0.1"]), Ok(("10.0.0.1".into(), 4)));
         assert_eq!(
-            parse_ping_args(&["-n", "2", "10.0.0.1"]),
-            Ok((ip("10.0.0.1"), 2))
+            parse_ping_args(&["-n", "2", "web.lab"]),
+            Ok(("web.lab".into(), 2))
         );
         assert_eq!(
             parse_ping_args(&["10.0.0.1", "-N", "7"]),
-            Ok((ip("10.0.0.1"), 7))
+            Ok(("10.0.0.1".into(), 7))
         );
         assert_eq!(parse_ping_args(&[]), Err(()));
         assert_eq!(parse_ping_args(&["10.0.0.1", "-n", "0"]), Err(()));
         assert_eq!(parse_ping_args(&["10.0.0.1", "-n"]), Err(()));
-        assert_eq!(parse_ping_args(&["host"]), Err(()));
+        assert_eq!(parse_ping_args(&["-x"]), Err(()));
         assert_eq!(parse_ping_args(&["10.0.0.1", "10.0.0.2"]), Err(()));
     }
 }

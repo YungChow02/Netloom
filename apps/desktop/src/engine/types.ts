@@ -4,7 +4,8 @@
  */
 import type { Device, DeviceConfig, Link } from "@netloom/schema-ts";
 
-export type Protocol = "arp" | "icmp";
+export type Protocol = "arp" | "icmp" | "dhcp" | "dns" | "tcp" | "http";
+export const PROTOCOLS: Protocol[] = ["arp", "icmp", "dhcp", "dns", "tcp", "http"];
 export type LinkStatus = "up" | "down" | "negotiating";
 export type LinkDownReason =
   | "admin-down"
@@ -56,7 +57,25 @@ export type EngineOut =
   | { t: "terminal"; device: string; text: string }
   | { t: "terminal-state"; device: string; prompt: string; busy: boolean }
   | { t: "config-changed"; device: string; config: DeviceConfig }
-  | { t: "sync"; nowNs: number; processed: number; inflight: Hop[]; links: LinkInfo[] };
+  | { t: "sync"; nowNs: number; processed: number; inflight: Hop[]; links: LinkInfo[] }
+  | {
+      t: "browser";
+      device: string;
+      url: string;
+      status?: number | null;
+      body?: string | null;
+      error?: BrowserError | null;
+    };
+
+/** Motivos de fallo del navegador (claves de traducción `browser.error.*`). */
+export type BrowserError =
+  | "dns-nx"
+  | "dns-timeout"
+  | "no-dns"
+  | "refused"
+  | "timeout"
+  | "no-route"
+  | "bad-url";
 
 export type EngineCommand =
   | { t: "set-locale"; locale: "es" | "en" }
@@ -66,7 +85,8 @@ export type EngineCommand =
   | { t: "remove-link"; id: string }
   | { t: "terminal-open"; device: string }
   | { t: "terminal-input"; device: string; line: string }
-  | { t: "terminal-interrupt"; device: string };
+  | { t: "terminal-interrupt"; device: string }
+  | { t: "browse"; device: string; url: string };
 
 export interface Completion {
   line: string;
@@ -74,9 +94,13 @@ export interface Completion {
 }
 
 export interface DeviceTables {
-  macTable: { mac: string; port: string; ageS: number }[];
+  macTable: { vlan: number; mac: string; port: string; ageS: number }[];
   arp: { ip: string; mac: string; port: string; ageS: number }[];
   routes: { code: "C" | "S"; prefix: string; nextHop?: string; port?: string }[];
+  interfaces: { name: string; ip?: string; prefixLen?: number; dhcp: boolean; up: boolean }[];
+  gateway?: string;
+  dns?: string;
+  leases: { ip: string; mac: string; pool: string }[];
 }
 
 export type SimMode = "realtime" | "simulation";

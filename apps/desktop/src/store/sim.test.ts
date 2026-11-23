@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ClockState, EngineOut, Hop, TraceEntry } from "../engine/types.ts";
+import { emptyConfig } from "../model/catalog.ts";
 import { TERMINAL_LIMIT, TRACE_LIMIT, useSim, virtualRate } from "./sim.ts";
 
 const clock = (over: Partial<ClockState> = {}): ClockState => ({
@@ -51,7 +52,7 @@ describe("estado de simulación", () => {
           ev({
             t: "config-changed",
             device: "a",
-            config: { hostname: "x", interfaces: {}, staticRoutes: [] },
+            config: emptyConfig("x"),
           }),
         ],
         clock: clock({ nowNs: 1_500_000 }),
@@ -114,7 +115,14 @@ describe("estado de simulación", () => {
   it("filtros y generación", () => {
     const g = useSim.getState().generation;
     useSim.getState().toggleFilter("arp");
-    expect(useSim.getState().filter).toEqual({ arp: false, icmp: true });
+    expect(useSim.getState().filter).toEqual({
+      arp: false,
+      icmp: true,
+      dhcp: true,
+      dns: true,
+      tcp: true,
+      http: true,
+    });
     useSim.getState().reset();
     expect(useSim.getState().generation).toBe(g + 1);
     expect(useSim.getState().filter.arp).toBe(true);

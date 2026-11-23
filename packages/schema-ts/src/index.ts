@@ -1,11 +1,15 @@
 // Generado por scripts/gen-types.mjs a partir de crates/netsim-schema. No editar a mano.
+export type { AddressRange } from "./generated/AddressRange";
 export type { Annotation } from "./generated/Annotation";
 export type { CableKind } from "./generated/CableKind";
 export type { Device } from "./generated/Device";
 export type { DeviceConfig } from "./generated/DeviceConfig";
 export type { DeviceKind } from "./generated/DeviceKind";
+export type { DhcpPool } from "./generated/DhcpPool";
+export type { DnsRecord } from "./generated/DnsRecord";
 export type { Endpoint } from "./generated/Endpoint";
 export type { Group } from "./generated/Group";
+export type { HttpPage } from "./generated/HttpPage";
 export type { InterfaceConfig } from "./generated/InterfaceConfig";
 export type { Ipv4Config } from "./generated/Ipv4Config";
 export type { Link } from "./generated/Link";
@@ -17,3 +21,8 @@ export type { ProjectFile } from "./generated/ProjectFile";
 export type { ProjectMeta } from "./generated/ProjectMeta";
 export type { SimSettings } from "./generated/SimSettings";
 export type { StaticRoute } from "./generated/StaticRoute";
+export type { SubinterfaceConfig } from "./generated/SubinterfaceConfig";
+export type { SviConfig } from "./generated/SviConfig";
+export type { SwitchportConfig } from "./generated/SwitchportConfig";
+export type { SwitchportMode } from "./generated/SwitchportMode";
+export type { VlanConfig } from "./generated/VlanConfig";

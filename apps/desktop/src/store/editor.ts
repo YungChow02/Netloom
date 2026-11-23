@@ -2,7 +2,7 @@
 import { create } from "zustand";
 
 export type Tool = "select" | "connect";
-export type BottomTab = "console" | "simulation";
+export type BottomTab = "console" | "simulation" | "browser";
 
 interface EditorState {
   /** Dispositivos seleccionados. */

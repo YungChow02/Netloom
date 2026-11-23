@@ -173,6 +173,8 @@ export class TopologyView {
     const p = this.palette;
     const byColor = new Map<number, [number, number][]>();
     const dashed: [number, number, number, number][] = [];
+    const fiber: [number, number, number, number][] = [];
+    const serial: [number, number, number, number][] = [];
     const showPorts = this.zoom >= PORT_LABEL_ZOOM;
     let portIdx = 0;
     let solidCount = 0;
@@ -184,6 +186,10 @@ export class TopologyView {
       if (l.id === this.selectedLink) selectedSeg = [a.x, a.y, b.x, b.y];
       if (l.cable === "copper-cross") {
         dashed.push([a.x, a.y, b.x, b.y]);
+      } else if (l.cable === "fiber") {
+        fiber.push([a.x, a.y, b.x, b.y]);
+      } else if (l.cable === "serial-dce-dte") {
+        serial.push([a.x, a.y, b.x, b.y]);
       } else {
         lines.moveTo(a.x, a.y).lineTo(b.x, b.y);
         solidCount++;
@@ -215,6 +221,11 @@ export class TopologyView {
     if (solidCount > 0) lines.stroke({ width: 2, color: p.link, alpha: 0.85 });
     for (const [x1, y1, x2, y2] of dashed) dashLine(lines, x1, y1, x2, y2, 7, 5);
     if (dashed.length) lines.stroke({ width: 2, color: p.link, alpha: 0.85 });
+    // Fibra: trazo grueso. Serie: guion corto.
+    for (const [x1, y1, x2, y2] of fiber) lines.moveTo(x1, y1).lineTo(x2, y2);
+    if (fiber.length) lines.stroke({ width: 4, color: p.link, alpha: 0.6 });
+    for (const [x1, y1, x2, y2] of serial) dashLine(lines, x1, y1, x2, y2, 3, 3);
+    if (serial.length) lines.stroke({ width: 2.5, color: p.link, alpha: 0.9 });
     if (selectedSeg) {
       const [x1, y1, x2, y2] = selectedSeg;
       lines.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: 4, color: p.accent, alpha: 0.9 });

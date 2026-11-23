@@ -1,12 +1,14 @@
-import { ChevronDownIcon, PulseIcon, TerminalIcon } from "@netloom/design-system";
+import { ChevronDownIcon, GlobeIcon, PulseIcon, TerminalIcon } from "@netloom/design-system";
 import { useTranslation } from "react-i18next";
 import { type BottomTab, useEditor } from "../store/editor.ts";
+import { BrowserPanel } from "./BrowserPanel.tsx";
 import { ConsolePanel } from "./ConsolePanel.tsx";
 import { SimulationPanel } from "./SimulationPanel.tsx";
 
 const TABS: { id: BottomTab; Icon: typeof TerminalIcon }[] = [
   { id: "simulation", Icon: PulseIcon },
   { id: "console", Icon: TerminalIcon },
+  { id: "browser", Icon: GlobeIcon },
 ];
 
 export function BottomPanel() {
@@ -54,7 +56,13 @@ export function BottomPanel() {
           id={`panel-${tab}`}
           aria-labelledby={`tab-${tab}`}
         >
-          {tab === "console" ? <ConsolePanel /> : <SimulationPanel />}
+          {tab === "console" ? (
+            <ConsolePanel />
+          ) : tab === "browser" ? (
+            <BrowserPanel />
+          ) : (
+            <SimulationPanel />
+          )}
         </div>
       ) : null}
     </section>

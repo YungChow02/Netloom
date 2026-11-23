@@ -43,7 +43,7 @@ export class PacketView {
       // Curva suave: arranca y llega con algo de inercia.
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       s.position.set(a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e);
-      s.tint = h.protocol === "arp" ? this.palette.arp : this.palette.icmp;
+      s.tint = this.palette.proto[h.protocol];
       s.visible = true;
     }
     for (let i = used; i < this.pool.length; i++) {

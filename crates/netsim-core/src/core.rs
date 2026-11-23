@@ -1,5 +1,6 @@
 //! Núcleo de la simulación: topología en ejecución y procesamiento de eventos
-//! (enlaces, conmutación, ARP, IPv4, ICMP y ping).
+//! (enlaces, conmutación con VLAN, ARP, IPv4, ICMP y ping). Los servicios de aplicación
+//! (DHCP, DNS, HTTP sobre TCP) están en `services.rs`.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -9,13 +10,15 @@ use netsim_schema::{CableKind, Device, DeviceConfig, Link, Locale, PortMedia, Pr
 
 use crate::addr::MacAddr;
 use crate::api::{
-    ArpRow, Decision, DeviceTables, Direction, Hop, LinkInfo, LinkStatus, MacRow, Out, RouteRow,
-    TraceEntry,
+    ArpRow, Decision, DeviceTables, Direction, Hop, IfaceRow, LeaseRow, LinkInfo, LinkStatus,
+    MacRow, Out, RouteRow, TraceEntry,
 };
 use crate::device::{
-    ARP_TTL, ArpEntry, DeviceRt, MAC_TTL, MacEntry, Pending, PingJob, PingStyle, Role,
+    ARP_TTL, ArpEntry, DeviceRt, L3Kind, MAC_TTL, MacEntry, Pending, PingJob, PingStyle, Role,
 };
-use crate::packet::{Arp, ArpOp, ECHO_DATA_BYTES, Frame, Icmp, Ipv4, L3, Quoted, Unreachable};
+use crate::packet::{
+    Arp, ArpOp, ECHO_DATA_BYTES, Frame, Icmp, IpPayload, Ipv4, L3, Quoted, Unreachable,
+};
 use crate::{Priority, Scheduler, SimRng, SimTime};
 
 /// Retardo de cada cable (tiempo virtual).
@@ -61,6 +64,24 @@ pub(crate) enum Ev {
         job: u64,
         seq: u16,
     },
+    DhcpStart {
+        dev: String,
+        iface: usize,
+    },
+    DhcpTimeout {
+        dev: String,
+        iface: usize,
+        xid: u32,
+        attempt: u8,
+    },
+    DnsTimeout {
+        dev: String,
+        id: u16,
+    },
+    TcpTimeout {
+        dev: String,
+        port: u16,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -85,7 +106,7 @@ impl LinkRt {
 }
 
 #[derive(Clone, Copy)]
-enum PingOutcome {
+pub(crate) enum PingOutcome {
     Reply {
         from: Ipv4Addr,
         rtt_ns: u64,
@@ -335,6 +356,7 @@ impl Core {
                 self.emit(Out::LinkState(info));
             }
         }
+        self.kick_dhcp();
     }
 
     pub fn link_infos(&self) -> Vec<LinkInfo> {
@@ -348,12 +370,32 @@ impl Core {
             .is_some_and(|l| l.state == LinkStatus::Up)
     }
 
-    /// Interfaz utilizable para enrutar: encendida y con enlace activo.
-    pub(crate) fn iface_up(&self, dev: &str, port: usize) -> bool {
+    /// Puerto físico utilizable: encendido y con enlace activo.
+    pub(crate) fn port_up(&self, dev: &str, port: usize) -> bool {
         self.devices
             .get(dev)
-            .is_some_and(|d| d.ports.get(port).is_some_and(|p| !p.shutdown))
+            .is_some_and(|d| d.powered && d.ports.get(port).is_some_and(|p| !p.shutdown))
             && self.link_up(dev, port)
+    }
+
+    /// Interfaz de capa 3 utilizable para enviar y enrutar.
+    pub(crate) fn iface_up(&self, dev: &str, iface: usize) -> bool {
+        let Some(d) = self.devices.get(dev) else {
+            return false;
+        };
+        let Some(x) = d.l3.get(iface) else {
+            return false;
+        };
+        if x.shutdown {
+            return false;
+        }
+        match x.kind {
+            L3Kind::Phys(p) | L3Kind::Sub { port: p, .. } => self.port_up(dev, p),
+            L3Kind::Svi(v) => {
+                d.vlans.contains_key(&v)
+                    && (0..d.ports.len()).any(|p| d.ports[p].sw.carries(v) && self.port_up(dev, p))
+            }
+        }
     }
 
     // ---------------------------------------------------------------- eventos
@@ -386,6 +428,7 @@ impl Core {
                     l.state = LinkStatus::Up;
                     let info = l.info();
                     self.emit(Out::LinkState(info));
+                    self.kick_dhcp();
                 }
             }
             Ev::ArpTimeout { dev, ip, attempt } => self.on_arp_timeout(&dev, ip, attempt),
@@ -400,20 +443,48 @@ impl Core {
                     self.ping_resolved(&dev, seq, PingOutcome::Timeout);
                 }
             }
+            Ev::DhcpStart { dev, iface } => {
+                // Solo si sigue pendiente: un `ipconfig /renew` pudo adelantarse.
+                let pending = self
+                    .devices
+                    .get(&dev)
+                    .and_then(|d| d.dhcp_clients.get(&iface))
+                    .is_some_and(|c| c.xid == 0);
+                if pending {
+                    self.dhcp_start(&dev, iface, false);
+                }
+            }
+            Ev::DhcpTimeout {
+                dev,
+                iface,
+                xid,
+                attempt,
+            } => {
+                self.dhcp_timeout(&dev, iface, xid, attempt);
+            }
+            Ev::DnsTimeout { dev, id } => self.dns_timeout(&dev, id),
+            Ev::TcpTimeout { dev, port } => self.tcp_timeout(&dev, port),
         }
     }
 
-    fn port_name(&self, dev: &str, port: usize) -> String {
+    pub(crate) fn port_name(&self, dev: &str, port: usize) -> String {
         self.devices
             .get(dev)
             .and_then(|d| d.ports.get(port))
             .map_or_default(|p| p.name.clone())
     }
 
-    fn trace(
+    pub(crate) fn iface_name(&self, dev: &str, iface: usize) -> String {
+        self.devices
+            .get(dev)
+            .and_then(|d| d.l3.get(iface))
+            .map_or_default(|x| x.name.clone())
+    }
+
+    pub(crate) fn trace(
         &mut self,
         dev: &str,
-        port: Option<usize>,
+        port: Option<String>,
         direction: Direction,
         frame: &Frame,
         code: &'static str,
@@ -422,7 +493,6 @@ impl Core {
         if self.mute {
             return;
         }
-        let port = port.map(|p| self.port_name(dev, p));
         let entry = TraceEntry {
             step: self.processed,
             time_ns: self.now().as_nanos(),
@@ -434,6 +504,20 @@ impl Core {
             decision: Decision { code, args },
         };
         self.outbox.push(Out::Trace(entry));
+    }
+
+    /// Traza sobre una interfaz de capa 3.
+    pub(crate) fn trace_if(
+        &mut self,
+        dev: &str,
+        iface: usize,
+        direction: Direction,
+        frame: &Frame,
+        code: &'static str,
+        args: Vec<String>,
+    ) {
+        let name = Some(self.iface_name(dev, iface));
+        self.trace(dev, name, direction, frame, code, args);
     }
 
     /// Pone una trama en el cable. Si el enlace no está activo, devuelve la trama.
@@ -481,132 +565,242 @@ impl Core {
         Ok(())
     }
 
-    fn send_or_trace(&mut self, dev: &str, port: usize, frame: Frame) {
-        if let Err(frame) = self.send(dev, port, frame) {
-            let name = self.port_name(dev, port);
-            self.trace(
-                dev,
-                Some(port),
-                Direction::Drop,
-                &frame,
-                "link-down",
-                vec![name],
-            );
-        }
-    }
-
     fn on_arrive(&mut self, dev: &str, port: usize, frame: Frame) {
         let Some(d) = self.devices.get(dev) else {
             return;
         };
-        let port_ok = d.powered && d.ports.get(port).is_some_and(|p| !p.shutdown);
         let role = d.role;
-        if !port_ok || !self.link_up(dev, port) {
-            self.trace(
-                dev,
-                Some(port),
-                Direction::Drop,
-                &frame,
-                "port-down",
-                vec![],
-            );
+        let pname = Some(self.port_name(dev, port));
+        if !self.port_up(dev, port) {
+            self.trace(dev, pname, Direction::Drop, &frame, "port-down", vec![]);
             return;
         }
         match role {
-            Role::Switch => self.on_switch(dev, port, frame),
-            Role::Host | Role::Router => self.on_l3(dev, port, &frame),
+            Role::Switch { .. } => self.on_switch(dev, port, frame),
+            Role::Host | Role::Router => {
+                if let Some(i) = d.l3_for_ingress(port, frame.vlan) {
+                    self.l3_receive(dev, i, &frame);
+                } else {
+                    let code = if frame.vlan.is_some() {
+                        "no-subif"
+                    } else {
+                        "frame-not-for-me"
+                    };
+                    let args = frame.vlan.map_or_default(|v| vec![v.to_string()]);
+                    self.trace(dev, pname, Direction::Drop, &frame, code, args);
+                }
+            }
             Role::Inert => {
-                self.trace(
-                    dev,
-                    Some(port),
-                    Direction::Drop,
-                    &frame,
-                    "unsupported",
-                    vec![],
-                );
+                self.trace(dev, pname, Direction::Drop, &frame, "unsupported", vec![]);
             }
         }
     }
 
     // ---------------------------------------------------------------- capa 2
 
-    fn on_switch(&mut self, dev: &str, port: usize, frame: Frame) {
+    fn on_switch(&mut self, dev: &str, in_port: usize, frame: Frame) {
         let now = self.now();
-        let Some(d) = self.devices.get_mut(dev) else {
+        let Some(d) = self.devices.get(dev) else {
             return;
         };
-        if !frame.src.is_broadcast() {
-            d.mac_table
-                .insert(frame.src, MacEntry { port, learned: now });
+        let sw = d.ports[in_port].sw.clone();
+        let pname = Some(self.port_name(dev, in_port));
+        let vlan = match (sw.trunk, frame.vlan) {
+            (true, Some(t)) if sw.carries(t) => t,
+            (true, Some(t)) => {
+                self.trace(
+                    dev,
+                    pname,
+                    Direction::Drop,
+                    &frame,
+                    "vlan-not-allowed",
+                    vec![t.to_string()],
+                );
+                return;
+            }
+            (true, None) => sw.native_vlan,
+            (false, Some(t)) => {
+                self.trace(
+                    dev,
+                    pname,
+                    Direction::Drop,
+                    &frame,
+                    "tagged-on-access",
+                    vec![t.to_string()],
+                );
+                return;
+            }
+            (false, None) => sw.access_vlan,
+        };
+        if !d.vlans.contains_key(&vlan) {
+            self.trace(
+                dev,
+                pname,
+                Direction::Drop,
+                &frame,
+                "vlan-missing",
+                vec![vlan.to_string()],
+            );
+            return;
         }
+        if let Some(d) = self.devices.get_mut(dev)
+            && !frame.src.is_broadcast()
+        {
+            d.mac_table.insert(
+                (vlan, frame.src),
+                MacEntry {
+                    port: in_port,
+                    learned: now,
+                },
+            );
+        }
+        let mut untagged = frame;
+        untagged.vlan = None;
+        // La SVI de esta VLAN recibe lo que va a su MAC y las difusiones.
+        if let Some(svi) = self.devices.get(dev).and_then(|d| d.svi(vlan))
+            && self.iface_up(dev, svi)
+        {
+            let svi_mac = self
+                .devices
+                .get(dev)
+                .map_or(MacAddr::ZERO, |d| d.l3[svi].mac);
+            if untagged.dst == svi_mac {
+                self.l3_receive(dev, svi, &untagged);
+                return;
+            }
+            if untagged.dst.is_broadcast() {
+                self.l3_receive(dev, svi, &untagged);
+            }
+        }
+        self.switch_forward(dev, vlan, untagged, Some(in_port));
+    }
+
+    /// Reenvía una trama (sin etiqueta) dentro de la VLAN `vlan`. `from` es el puerto de
+    /// entrada (None si la origina la propia SVI del switch).
+    fn switch_forward(&mut self, dev: &str, vlan: u16, frame: Frame, from: Option<usize>) {
+        let now = self.now();
+        let Some(d) = self.devices.get(dev) else {
+            return;
+        };
         let target = if frame.dst.is_broadcast() {
             None
         } else {
             d.mac_table
-                .get(&frame.dst)
+                .get(&(vlan, frame.dst))
                 .filter(|e| now.saturating_sub(e.learned) < MAC_TTL)
                 .map(|e| e.port)
         };
         let nports = d.ports.len();
+        let pname = from.map(|p| self.port_name(dev, p));
         match target {
-            Some(p) if p == port => {
-                self.trace(
-                    dev,
-                    Some(port),
-                    Direction::Drop,
-                    &frame,
-                    "sw-filter",
-                    vec![],
-                );
+            Some(p) if Some(p) == from => {
+                self.trace(dev, pname, Direction::Drop, &frame, "sw-filter", vec![]);
             }
             Some(p) => {
-                let name = self.port_name(dev, p);
-                self.trace(
-                    dev,
-                    Some(port),
-                    Direction::In,
-                    &frame,
-                    "sw-forward",
-                    vec![frame.dst.to_string(), name],
-                );
-                self.send_or_trace(dev, p, frame);
+                if from.is_some() {
+                    let name = self.port_name(dev, p);
+                    self.trace(
+                        dev,
+                        pname,
+                        Direction::In,
+                        &frame,
+                        "sw-forward",
+                        vec![frame.dst.to_string(), name],
+                    );
+                }
+                self.egress(dev, p, vlan, frame);
             }
             None => {
                 let outs: Vec<usize> = (0..nports)
-                    .filter(|&p| p != port && self.iface_up(dev, p))
+                    .filter(|&p| Some(p) != from && self.port_up(dev, p))
+                    .filter(|&p| {
+                        self.devices
+                            .get(dev)
+                            .is_some_and(|d| d.ports[p].sw.carries(vlan))
+                    })
                     .collect();
-                let code = if frame.dst.is_broadcast() {
-                    "sw-flood-broadcast"
-                } else {
-                    "sw-flood-unknown"
-                };
-                self.trace(
-                    dev,
-                    Some(port),
-                    Direction::In,
-                    &frame,
-                    code,
-                    vec![outs.len().to_string()],
-                );
+                if from.is_some() {
+                    let code = if frame.dst.is_broadcast() {
+                        "sw-flood-broadcast"
+                    } else {
+                        "sw-flood-unknown"
+                    };
+                    self.trace(
+                        dev,
+                        pname,
+                        Direction::In,
+                        &frame,
+                        code,
+                        vec![outs.len().to_string(), vlan.to_string()],
+                    );
+                }
                 for p in outs {
-                    // Los puertos ya se filtraron por enlace activo.
-                    let _ = self.send(dev, p, frame.clone());
+                    self.egress(dev, p, vlan, frame.clone());
                 }
             }
         }
     }
 
-    // ---------------------------------------------------------------- capa 3
-
-    fn on_l3(&mut self, dev: &str, port: usize, frame: &Frame) {
-        let Some(p) = self.devices.get(dev).and_then(|d| d.ports.get(port)) else {
+    /// Sale por un puerto de switch: con etiqueta si es trunk y no es la VLAN nativa.
+    fn egress(&mut self, dev: &str, port: usize, vlan: u16, mut frame: Frame) {
+        let Some(sw) = self.devices.get(dev).map(|d| d.ports[port].sw.clone()) else {
             return;
         };
-        let (pmac, paddr) = (p.mac, p.addr);
-        if frame.dst != pmac && !frame.dst.is_broadcast() {
+        frame.vlan = (sw.trunk && vlan != sw.native_vlan).then_some(vlan);
+        if let Err(f) = self.send(dev, port, frame) {
+            let name = Some(self.port_name(dev, port));
             self.trace(
                 dev,
-                Some(port),
+                name,
+                Direction::Drop,
+                &f,
+                "link-down",
+                vec![self.port_name(dev, port)],
+            );
+        }
+    }
+
+    // ---------------------------------------------------------------- capa 3
+
+    /// Emite una trama desde una interfaz de capa 3.
+    pub(crate) fn l3_emit(&mut self, dev: &str, iface: usize, dst: MacAddr, payload: L3) {
+        let Some(x) = self.devices.get(dev).and_then(|d| d.l3.get(iface)).cloned() else {
+            return;
+        };
+        let mut frame = Frame {
+            src: x.mac,
+            dst,
+            vlan: None,
+            payload,
+        };
+        let port = match x.kind {
+            L3Kind::Phys(p) => p,
+            L3Kind::Sub { port, vlan } => {
+                frame.vlan = Some(vlan);
+                port
+            }
+            L3Kind::Svi(v) => {
+                self.switch_forward(dev, v, frame, None);
+                return;
+            }
+        };
+        if let Err(f) = self.send(dev, port, frame) {
+            self.trace_if(dev, iface, Direction::Drop, &f, "link-down", vec![x.name]);
+        }
+    }
+
+    fn l3_receive(&mut self, dev: &str, iface: usize, frame: &Frame) {
+        let Some(x) = self.devices.get(dev).and_then(|d| d.l3.get(iface)).cloned() else {
+            return;
+        };
+        if x.shutdown {
+            self.trace_if(dev, iface, Direction::Drop, frame, "port-down", vec![]);
+            return;
+        }
+        if frame.dst != x.mac && !frame.dst.is_broadcast() {
+            self.trace_if(
+                dev,
+                iface,
                 Direction::Drop,
                 frame,
                 "frame-not-for-me",
@@ -615,23 +809,31 @@ impl Core {
             return;
         }
         match frame.payload.clone() {
-            L3::Arp(a) => self.on_arp(dev, port, frame, &a, pmac, paddr.map(|x| x.ip)),
+            L3::Arp(a) => self.on_arp(dev, iface, frame, &a, x.mac, x.addr.map(|a| a.ip)),
             L3::Ipv4(ip) => {
-                if paddr.is_none() {
-                    self.trace(dev, Some(port), Direction::Drop, frame, "no-ip", vec![]);
+                let (mine, routing) = self
+                    .devices
+                    .get(dev)
+                    .map_or((false, false), |d| (d.owns_ip(ip.dst), d.ip_routing));
+                let bcast = ip.dst == Ipv4Addr::BROADCAST
+                    || x.addr
+                        .is_some_and(|a| a.len < 31 && a.prefix().broadcast() == ip.dst);
+                // Un cliente DHCP aún sin dirección acepta las respuestas de DHCP.
+                let dhcp_reply = x.dhcp && crate::services::is_dhcp_to_client(&ip);
+                if x.addr.is_none() && !dhcp_reply && !(bcast && x.helper.is_some()) {
+                    if !bcast {
+                        self.trace_if(dev, iface, Direction::Drop, frame, "no-ip", vec![]);
+                    }
                     return;
                 }
-                let (mine, router) = self.devices.get(dev).map_or((false, false), |d| {
-                    (d.owns_ip(ip.dst), d.role == Role::Router)
-                });
-                if mine {
-                    self.deliver_local(dev, port, frame, &ip);
-                } else if router {
-                    self.forward(dev, port, frame, ip);
+                if mine || bcast || dhcp_reply {
+                    self.deliver_local(dev, iface, frame, &ip);
+                } else if routing {
+                    self.forward(dev, iface, frame, ip);
                 } else {
-                    self.trace(
+                    self.trace_if(
                         dev,
-                        Some(port),
+                        iface,
                         Direction::Drop,
                         frame,
                         "ip-not-for-me",
@@ -645,15 +847,15 @@ impl Core {
     fn on_arp(
         &mut self,
         dev: &str,
-        port: usize,
+        iface: usize,
         frame: &Frame,
         a: &Arp,
-        pmac: MacAddr,
+        my_mac: MacAddr,
         my_ip: Option<Ipv4Addr>,
     ) {
         let now = self.now();
         let Some(my_ip) = my_ip else {
-            self.trace(dev, Some(port), Direction::Drop, frame, "arp-no-ip", vec![]);
+            self.trace_if(dev, iface, Direction::Drop, frame, "arp-no-ip", vec![]);
             return;
         };
         let Some(d) = self.devices.get_mut(dev) else {
@@ -664,13 +866,13 @@ impl Core {
             if let Some(e) = d.arp.get_mut(&a.sender_ip) {
                 *e = ArpEntry {
                     mac: a.sender_mac,
-                    port,
+                    iface,
                     learned: now,
                 };
             }
-            self.trace(
+            self.trace_if(
                 dev,
-                Some(port),
+                iface,
                 Direction::Drop,
                 frame,
                 "arp-not-for-me",
@@ -682,37 +884,33 @@ impl Core {
             a.sender_ip,
             ArpEntry {
                 mac: a.sender_mac,
-                port,
+                iface,
                 learned: now,
             },
         );
         match a.op {
             ArpOp::Request => {
-                self.trace(
+                self.trace_if(
                     dev,
-                    Some(port),
+                    iface,
                     Direction::In,
                     frame,
                     "arp-reply-sent",
                     vec![my_ip.to_string(), a.sender_ip.to_string()],
                 );
-                let reply = Frame {
-                    src: pmac,
-                    dst: a.sender_mac,
-                    payload: L3::Arp(Arp {
-                        op: ArpOp::Reply,
-                        sender_mac: pmac,
-                        sender_ip: my_ip,
-                        target_mac: a.sender_mac,
-                        target_ip: a.sender_ip,
-                    }),
-                };
-                self.send_or_trace(dev, port, reply);
+                let reply = L3::Arp(Arp {
+                    op: ArpOp::Reply,
+                    sender_mac: my_mac,
+                    sender_ip: my_ip,
+                    target_mac: a.sender_mac,
+                    target_ip: a.sender_ip,
+                });
+                self.l3_emit(dev, iface, a.sender_mac, reply);
             }
             ArpOp::Reply => {
-                self.trace(
+                self.trace_if(
                     dev,
-                    Some(port),
+                    iface,
                     Direction::In,
                     frame,
                     "arp-learned",
@@ -733,49 +931,47 @@ impl Core {
         let Some(p) = d.pending.remove(&ip) else {
             return;
         };
-        let src = d.ports[p.port].mac;
         for pkt in p.packets {
-            self.send_or_trace(
-                dev,
-                p.port,
-                Frame {
-                    src,
-                    dst: mac,
-                    payload: L3::Ipv4(pkt),
-                },
-            );
+            self.l3_emit(dev, p.iface, mac, L3::Ipv4(pkt));
         }
     }
 
-    fn send_arp_request(&mut self, dev: &str, port: usize, target: Ipv4Addr, attempt: u8) {
+    fn send_arp_request(&mut self, dev: &str, iface: usize, target: Ipv4Addr, attempt: u8) {
         let Some(d) = self.devices.get_mut(dev) else {
             return;
         };
-        let Some(p) = d.ports.get(port) else { return };
-        let Some(my) = p.addr else { return };
-        let frame = Frame {
-            src: p.mac,
-            dst: MacAddr::BROADCAST,
-            payload: L3::Arp(Arp {
-                op: ArpOp::Request,
-                sender_mac: p.mac,
-                sender_ip: my.ip,
-                target_mac: MacAddr::ZERO,
-                target_ip: target,
-            }),
+        let Some(x) = d.l3.get(iface) else {
+            return;
         };
+        let Some(my) = x.addr else {
+            return;
+        };
+        let mac = x.mac;
         if let Some(pe) = d.pending.get_mut(&target) {
             pe.attempts = attempt;
         }
-        self.trace(
+        let payload = L3::Arp(Arp {
+            op: ArpOp::Request,
+            sender_mac: mac,
+            sender_ip: my.ip,
+            target_mac: MacAddr::ZERO,
+            target_ip: target,
+        });
+        let preview = Frame {
+            src: mac,
+            dst: MacAddr::BROADCAST,
+            vlan: None,
+            payload: payload.clone(),
+        };
+        self.trace_if(
             dev,
-            Some(port),
+            iface,
             Direction::Out,
-            &frame,
+            &preview,
             "arp-request-sent",
             vec![target.to_string()],
         );
-        self.send_or_trace(dev, port, frame);
+        self.l3_emit(dev, iface, MacAddr::BROADCAST, payload);
         self.sched.schedule_in(
             ARP_RETRY,
             Priority::Network,
@@ -791,40 +987,43 @@ impl Core {
         let Some(d) = self.devices.get_mut(dev) else {
             return;
         };
-        let Some(p) = d.pending.get(&ip) else { return };
+        let Some(p) = d.pending.get(&ip) else {
+            return;
+        };
         if p.attempts != attempt {
             return;
         }
         if attempt < ARP_ATTEMPTS {
-            let port = p.port;
-            self.send_arp_request(dev, port, ip, attempt + 1);
+            let iface = p.iface;
+            self.send_arp_request(dev, iface, ip, attempt + 1);
             return;
         }
         let Some(p) = d.pending.remove(&ip) else {
             return;
         };
-        let router = d.role == Role::Router;
-        let src_mac = d.ports[p.port].mac;
+        let routing = d.ip_routing;
+        let src_mac = d.l3.get(p.iface).map_or(MacAddr::ZERO, |x| x.mac);
         let local: Vec<bool> = p.packets.iter().map(|k| d.owns_ip(k.src)).collect();
         if let Some(first) = p.packets.first() {
             let f = Frame {
                 src: src_mac,
                 dst: MacAddr::ZERO,
+                vlan: None,
                 payload: L3::Ipv4(first.clone()),
             };
-            self.trace(
+            self.trace_if(
                 dev,
-                Some(p.port),
+                p.iface,
                 Direction::Drop,
                 &f,
                 "arp-failed",
                 vec![ip.to_string()],
             );
         }
-        if router {
+        if routing {
             for (pkt, is_local) in p.packets.into_iter().zip(local) {
                 if !is_local {
-                    self.icmp_error(dev, p.port, &pkt, |quoted| Icmp::DestUnreachable {
+                    self.icmp_error(dev, p.iface, &pkt, |quoted| Icmp::DestUnreachable {
                         code: Unreachable::Host,
                         quoted,
                     });
@@ -833,35 +1032,39 @@ impl Core {
         }
     }
 
-    /// Ruta hacia `dst`: (puerto de salida, siguiente salto).
+    /// Ruta hacia `dst`: (interfaz de salida, siguiente salto).
     pub(crate) fn route(&self, dev: &str, dst: Ipv4Addr) -> Option<(usize, Ipv4Addr)> {
         let d = self.devices.get(dev)?;
-        match d.role {
-            Role::Host => {
-                let (i, a) = d
-                    .ports
-                    .iter()
-                    .enumerate()
-                    .find_map(|(i, p)| p.addr.map(|a| (i, a)))?;
-                if a.prefix().contains(dst) {
-                    Some((i, dst))
-                } else {
-                    let gw = d.gateway?;
-                    a.prefix().contains(gw).then_some((i, gw))
-                }
-            }
-            Role::Router => self.router_lookup(d, dst),
-            Role::Switch | Role::Inert => None,
+        if d.ip_routing {
+            return self.router_lookup(d, dst);
         }
+        // Equipo final (o switch gestionado): su red y, si no, la puerta de enlace.
+        let gw = d.gateway();
+        let candidates: Vec<(usize, crate::addr::IfaceAddr)> =
+            d.l3.iter()
+                .enumerate()
+                .filter_map(|(i, x)| x.addr.map(|a| (i, a)))
+                .collect();
+        if let Some(&(i, _)) = candidates
+            .iter()
+            .find(|(i, a)| a.prefix().contains(dst) && self.iface_up(dev, *i))
+            .or_else(|| candidates.iter().find(|(_, a)| a.prefix().contains(dst)))
+        {
+            return Some((i, dst));
+        }
+        let gw = gw?;
+        candidates
+            .iter()
+            .find(|(_, a)| a.prefix().contains(gw))
+            .map(|&(i, _)| (i, gw))
     }
 
     /// Red conectada (en una interfaz activa) que contiene `ip`.
-    fn connected_port(&self, d: &DeviceRt, ip: Ipv4Addr) -> Option<usize> {
-        d.ports
-            .iter()
+    fn connected_iface(&self, d: &DeviceRt, ip: Ipv4Addr) -> Option<usize> {
+        d.l3.iter()
             .enumerate()
             .filter(|(i, _)| self.iface_up(&d.id, *i))
-            .filter_map(|(i, p)| p.addr.map(|a| (i, a)))
+            .filter_map(|(i, x)| x.addr.map(|a| (i, a)))
             .filter(|(_, a)| a.prefix().contains(ip))
             .max_by_key(|(_, a)| a.len)
             .map(|(i, _)| i)
@@ -869,7 +1072,7 @@ impl Core {
 
     /// Coincidencia más larga; a igual longitud gana la menor distancia administrativa.
     fn router_lookup(&self, d: &DeviceRt, dst: Ipv4Addr) -> Option<(usize, Ipv4Addr)> {
-        // (longitud, distancia, puerto, siguiente salto)
+        // (longitud, distancia, interfaz, siguiente salto)
         let mut best: Option<(u8, u8, usize, Ipv4Addr)> = None;
         let mut consider = |cand: (u8, u8, usize, Ipv4Addr)| {
             let better = match best {
@@ -880,8 +1083,8 @@ impl Core {
                 best = Some(cand);
             }
         };
-        for (i, p) in d.ports.iter().enumerate() {
-            if let Some(a) = p.addr
+        for (i, x) in d.l3.iter().enumerate() {
+            if let Some(a) = x.addr
                 && a.prefix().contains(dst)
                 && self.iface_up(&d.id, i)
             {
@@ -893,92 +1096,108 @@ impl Core {
                 continue;
             }
             let resolved = match (r.exit, r.next_hop) {
-                (Some(port), nh) => self
-                    .iface_up(&d.id, port)
-                    .then(|| (port, nh.unwrap_or(dst))),
-                (None, Some(nh)) => self.connected_port(d, nh).map(|port| (port, nh)),
+                (Some(i), nh) => self.iface_up(&d.id, i).then(|| (i, nh.unwrap_or(dst))),
+                (None, Some(nh)) => self.connected_iface(d, nh).map(|i| (i, nh)),
                 (None, None) => None,
             };
-            if let Some((port, nh)) = resolved {
-                consider((r.prefix.len, r.distance, port, nh));
+            if let Some((i, nh)) = resolved {
+                consider((r.prefix.len, r.distance, i, nh));
             }
         }
-        best.map(|(_, _, port, nh)| (port, nh))
+        best.map(|(_, _, i, nh)| (i, nh))
     }
 
     /// Envía un paquete IP originado o reenviado por el dispositivo, resolviendo con ARP.
-    fn resolve_and_send(&mut self, dev: &str, port: usize, next_hop: Ipv4Addr, pkt: Ipv4) {
+    pub(crate) fn resolve_and_send(
+        &mut self,
+        dev: &str,
+        iface: usize,
+        next_hop: Ipv4Addr,
+        pkt: Ipv4,
+    ) {
         let now = self.now();
         let Some(d) = self.devices.get_mut(dev) else {
             return;
         };
-        let Some(src) = d.ports.get(port).map(|p| p.mac) else {
+        let Some(x) = d.l3.get(iface) else {
             return;
         };
+        // Difusión o enlace punto a punto: no hace falta ARP.
+        let bcast = pkt.dst == Ipv4Addr::BROADCAST
+            || x.addr
+                .is_some_and(|a| a.len < 31 && a.prefix().broadcast() == pkt.dst);
+        if x.p2p || bcast {
+            self.l3_emit(dev, iface, MacAddr::BROADCAST, L3::Ipv4(pkt));
+            return;
+        }
         if let Some(e) = d
             .arp
             .get(&next_hop)
             .filter(|e| now.saturating_sub(e.learned) < ARP_TTL)
             .copied()
         {
-            self.send_or_trace(
-                dev,
-                port,
-                Frame {
-                    src,
-                    dst: e.mac,
-                    payload: L3::Ipv4(pkt),
-                },
-            );
+            self.l3_emit(dev, iface, e.mac, L3::Ipv4(pkt));
             return;
         }
         let first = !d.pending.contains_key(&next_hop);
         d.pending
             .entry(next_hop)
             .or_insert(Pending {
-                port,
+                iface,
                 packets: Vec::new(),
                 attempts: 0,
             })
             .packets
             .push(pkt);
         if first {
-            self.send_arp_request(dev, port, next_hop, 1);
+            self.send_arp_request(dev, iface, next_hop, 1);
         }
     }
 
-    fn ip_send(&mut self, dev: &str, pkt: Ipv4) -> bool {
+    pub(crate) fn ip_send(&mut self, dev: &str, pkt: Ipv4) -> bool {
         match self.route(dev, pkt.dst) {
-            Some((port, nh)) => {
-                self.resolve_and_send(dev, port, nh, pkt);
+            Some((iface, nh)) => {
+                self.resolve_and_send(dev, iface, nh, pkt);
                 true
             }
             None => false,
         }
     }
 
+    /// IP de origen para enviar a `dst`: la de la interfaz de salida.
+    pub(crate) fn source_for(
+        &self,
+        dev: &str,
+        dst: Ipv4Addr,
+    ) -> Option<(usize, Ipv4Addr, Ipv4Addr)> {
+        let (iface, nh) = self.route(dev, dst)?;
+        let src = self.devices.get(dev)?.l3.get(iface)?.addr?.ip;
+        Some((iface, nh, src))
+    }
+
     fn icmp_error(
         &mut self,
         dev: &str,
-        in_port: usize,
+        in_iface: usize,
         orig: &Ipv4,
         make: impl Fn(Quoted) -> Icmp,
     ) {
         // Nunca se genera un error ICMP a causa de otro error ICMP.
-        if matches!(
-            orig.icmp,
-            Icmp::DestUnreachable { .. } | Icmp::TimeExceeded { .. }
-        ) {
+        if let IpPayload::Icmp(i) = &orig.payload
+            && i.is_error()
+        {
             return;
         }
         let Some(d) = self.devices.get_mut(dev) else {
             return;
         };
-        let Some(src) = d.ports.get(in_port).and_then(|p| p.addr).map(|a| a.ip) else {
+        let Some(src) = d.l3.get(in_iface).and_then(|x| x.addr).map(|a| a.ip) else {
             return;
         };
-        let (ident, seq) = match orig.icmp {
-            Icmp::EchoRequest { ident, seq } | Icmp::EchoReply { ident, seq } => (ident, seq),
+        let (ident, seq) = match orig.payload {
+            IpPayload::Icmp(Icmp::EchoRequest { ident, seq } | Icmp::EchoReply { ident, seq }) => {
+                (ident, seq)
+            }
             _ => (0, 0),
         };
         let quoted = Quoted {
@@ -993,60 +1212,69 @@ impl Core {
             dst: orig.src,
             ttl: 255,
             id,
-            icmp: make(quoted),
+            payload: IpPayload::Icmp(make(quoted)),
         };
         self.ip_send(dev, pkt);
     }
 
-    fn forward(&mut self, dev: &str, in_port: usize, frame: &Frame, ip: Ipv4) {
+    fn forward(&mut self, dev: &str, in_iface: usize, frame: &Frame, ip: Ipv4) {
         if ip.ttl <= 1 {
-            self.trace(
+            self.trace_if(
                 dev,
-                Some(in_port),
+                in_iface,
                 Direction::Drop,
                 frame,
                 "ttl-expired",
                 vec![ip.src.to_string()],
             );
-            self.icmp_error(dev, in_port, &ip, |quoted| Icmp::TimeExceeded { quoted });
+            self.icmp_error(dev, in_iface, &ip, |quoted| Icmp::TimeExceeded { quoted });
             return;
         }
         match self.route(dev, ip.dst) {
             None => {
-                self.trace(
+                self.trace_if(
                     dev,
-                    Some(in_port),
+                    in_iface,
                     Direction::Drop,
                     frame,
                     "no-route",
                     vec![ip.dst.to_string()],
                 );
-                self.icmp_error(dev, in_port, &ip, |quoted| Icmp::DestUnreachable {
+                self.icmp_error(dev, in_iface, &ip, |quoted| Icmp::DestUnreachable {
                     code: Unreachable::Net,
                     quoted,
                 });
             }
-            Some((port, nh)) => {
-                let name = self.port_name(dev, port);
+            Some((iface, nh)) => {
+                let name = self.iface_name(dev, iface);
                 let (code, args) = if nh == ip.dst {
                     ("ip-forward-direct", vec![ip.dst.to_string(), name])
                 } else {
                     ("ip-forward", vec![ip.dst.to_string(), nh.to_string(), name])
                 };
-                self.trace(dev, Some(in_port), Direction::In, frame, code, args);
+                self.trace_if(dev, in_iface, Direction::In, frame, code, args);
                 let mut ip = ip;
                 ip.ttl -= 1;
-                self.resolve_and_send(dev, port, nh, ip);
+                self.resolve_and_send(dev, iface, nh, ip);
             }
         }
     }
 
-    fn deliver_local(&mut self, dev: &str, port: usize, frame: &Frame, ip: &Ipv4) {
-        match ip.icmp {
+    fn deliver_local(&mut self, dev: &str, iface: usize, frame: &Frame, ip: &Ipv4) {
+        match &ip.payload {
+            IpPayload::Icmp(icmp) => self.deliver_icmp(dev, iface, frame, ip, icmp),
+            IpPayload::Udp(u) => self.on_udp(dev, iface, frame, ip, u),
+            IpPayload::Tcp(t) => self.on_tcp(dev, iface, frame, ip, t),
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn deliver_icmp(&mut self, dev: &str, iface: usize, frame: &Frame, ip: &Ipv4, icmp: &Icmp) {
+        match *icmp {
             Icmp::EchoRequest { ident, seq } => {
-                self.trace(
+                self.trace_if(
                     dev,
-                    Some(port),
+                    iface,
                     Direction::In,
                     frame,
                     "echo-request-received",
@@ -1057,17 +1285,25 @@ impl Core {
                 };
                 let ttl = d.role.default_ttl();
                 let id = d.alloc_ip_id();
+                // Si el eco iba a una difusión, responde con su propia dirección.
+                let src = if d.owns_ip(ip.dst) {
+                    ip.dst
+                } else {
+                    d.l3.get(iface)
+                        .and_then(|x| x.addr)
+                        .map_or(ip.dst, |a| a.ip)
+                };
                 let reply = Ipv4 {
-                    src: ip.dst,
+                    src,
                     dst: ip.src,
                     ttl,
                     id,
-                    icmp: Icmp::EchoReply { ident, seq },
+                    payload: IpPayload::Icmp(Icmp::EchoReply { ident, seq }),
                 };
                 if !self.ip_send(dev, reply) {
-                    self.trace(
+                    self.trace_if(
                         dev,
-                        Some(port),
+                        iface,
                         Direction::Drop,
                         frame,
                         "no-route-back",
@@ -1076,9 +1312,9 @@ impl Core {
                 }
             }
             Icmp::EchoReply { ident, seq } => {
-                self.trace(
+                self.trace_if(
                     dev,
-                    Some(port),
+                    iface,
                     Direction::In,
                     frame,
                     "echo-reply-received",
@@ -1107,15 +1343,15 @@ impl Core {
                 }
             }
             Icmp::DestUnreachable { quoted, .. } | Icmp::TimeExceeded { quoted } => {
-                let ttl = matches!(ip.icmp, Icmp::TimeExceeded { .. });
+                let ttl = matches!(icmp, Icmp::TimeExceeded { .. });
                 let code = if ttl {
                     "ttl-exceeded-received"
                 } else {
                     "unreachable-received"
                 };
-                self.trace(
+                self.trace_if(
                     dev,
-                    Some(port),
+                    iface,
                     Direction::In,
                     frame,
                     code,
@@ -1157,7 +1393,7 @@ impl Core {
         if d.ping.is_some() {
             return Err("busy");
         }
-        if !d.ports.iter().any(|p| p.addr.is_some()) {
+        if !d.l3.iter().any(|x| x.addr.is_some()) {
             return Err("no-ip");
         }
         self.next_job += 1;
@@ -1227,14 +1463,11 @@ impl Core {
                 },
             );
         }
-        let Some((port, nh)) = self.route(dev, target) else {
+        let Some((iface, nh, src)) = self.source_for(dev, target) else {
             self.ping_resolved(dev, seq, PingOutcome::NoRoute);
             return;
         };
         let Some(d) = self.devices.get_mut(dev) else {
-            return;
-        };
-        let Some(src) = d.ports.get(port).and_then(|p| p.addr).map(|a| a.ip) else {
             return;
         };
         let pkt = Ipv4 {
@@ -1242,26 +1475,27 @@ impl Core {
             dst: target,
             ttl: d.role.default_ttl(),
             id: d.alloc_ip_id(),
-            icmp: Icmp::EchoRequest { ident, seq },
+            payload: IpPayload::Icmp(Icmp::EchoRequest { ident, seq }),
         };
-        let mac = d.ports[port].mac;
+        let mac = d.l3[iface].mac;
         if let Some(j) = d.ping.as_mut() {
             j.outstanding.insert(seq, now);
         }
         let preview = Frame {
             src: mac,
             dst: MacAddr::ZERO,
+            vlan: None,
             payload: L3::Ipv4(pkt.clone()),
         };
-        self.trace(
+        self.trace_if(
             dev,
-            Some(port),
+            iface,
             Direction::Out,
             &preview,
             "echo-request-sent",
             vec![target.to_string(), seq.to_string()],
         );
-        self.resolve_and_send(dev, port, nh, pkt);
+        self.resolve_and_send(dev, iface, nh, pkt);
         self.sched.schedule_in(
             PING_TIMEOUT,
             Priority::Application,
@@ -1273,7 +1507,7 @@ impl Core {
         );
     }
 
-    fn ping_resolved(&mut self, dev: &str, seq: u16, outcome: PingOutcome) {
+    pub(crate) fn ping_resolved(&mut self, dev: &str, seq: u16, outcome: PingOutcome) {
         let lang = self.lang;
         let Some(j) = self.devices.get_mut(dev).and_then(|d| d.ping.as_mut()) else {
             return;
@@ -1410,15 +1644,22 @@ impl Core {
         self.emit_prompt(dev);
     }
 
+    /// Prompt y estado de ocupado de la consola (ocupada durante un ping, una resolución
+    /// DNS o un `ipconfig /renew`).
     pub(crate) fn emit_prompt(&mut self, dev: &str) {
         let Some(d) = self.devices.get(dev) else {
             return;
         };
         let prompt = match d.role {
             Role::Host | Role::Inert => "C:\\>".to_owned(),
-            Role::Switch | Role::Router => crate::cli::prompt(d),
+            Role::Switch { .. } | Role::Router => crate::cli::prompt(d),
         };
-        let busy = d.ping.is_some();
+        // Las cargas del navegador no ocupan la consola.
+        let busy = d.ping.is_some()
+            || d.resolves
+                .values()
+                .any(|r| !matches!(r.then, crate::device::AfterResolve::Browse { .. }))
+            || d.dhcp_clients.values().any(|c| c.notify);
         self.emit(Out::TerminalState {
             device: dev.to_owned(),
             prompt,
@@ -1447,25 +1688,25 @@ impl Core {
             return Vec::new();
         };
         let mut rows = Vec::new();
-        if d.role != Role::Router {
+        if !d.ip_routing {
             return rows;
         }
-        for (i, p) in d.ports.iter().enumerate() {
-            if let Some(a) = p.addr
+        for (i, x) in d.l3.iter().enumerate() {
+            if let Some(a) = x.addr
                 && self.iface_up(dev, i)
             {
                 rows.push(RouteRow {
                     code: "C",
                     prefix: a.prefix().to_string(),
                     next_hop: None,
-                    port: Some(p.name.clone()),
+                    port: Some(x.name.clone()),
                 });
             }
         }
         for r in &d.routes {
             let installed = match (r.exit, r.next_hop) {
-                (Some(port), _) => self.iface_up(dev, port),
-                (None, Some(nh)) => self.connected_port(d, nh).is_some(),
+                (Some(i), _) => self.iface_up(dev, i),
+                (None, Some(nh)) => self.connected_iface(d, nh).is_some(),
                 (None, None) => false,
             };
             if installed {
@@ -1473,7 +1714,7 @@ impl Core {
                     code: "S",
                     prefix: r.prefix.to_string(),
                     next_hop: r.next_hop.map(|n| n.to_string()),
-                    port: r.exit.map(|p| d.ports[p].name.clone()),
+                    port: r.exit.map(|i| d.l3[i].name.clone()),
                 });
             }
         }
@@ -1489,7 +1730,8 @@ impl Core {
                 .mac_table
                 .iter()
                 .filter(|(_, e)| now.saturating_sub(e.learned) < MAC_TTL)
-                .map(|(m, e)| MacRow {
+                .map(|((vlan, m), e)| MacRow {
+                    vlan: *vlan,
                     mac: m.to_string(),
                     port: d.ports[e.port].name.clone(),
                     age_s: age(e.learned),
@@ -1502,11 +1744,34 @@ impl Core {
                 .map(|(ip, e)| ArpRow {
                     ip: ip.to_string(),
                     mac: e.mac.to_string(),
-                    port: d.ports[e.port].name.clone(),
+                    port: d.l3.get(e.iface).map_or_default(|x| x.name.clone()),
                     age_s: age(e.learned),
                 })
                 .collect(),
             routes: self.route_rows(dev),
+            interfaces: d
+                .l3
+                .iter()
+                .enumerate()
+                .map(|(i, x)| IfaceRow {
+                    name: x.name.clone(),
+                    ip: x.addr.map(|a| a.ip.to_string()),
+                    prefix_len: x.addr.map(|a| a.len),
+                    dhcp: x.dhcp,
+                    up: self.iface_up(dev, i),
+                })
+                .collect(),
+            gateway: d.gateway().map(|g| g.to_string()),
+            dns: d.dns_server().map(|g| g.to_string()),
+            leases: d
+                .leases
+                .iter()
+                .map(|(mac, l)| LeaseRow {
+                    ip: l.ip.to_string(),
+                    mac: mac.to_string(),
+                    pool: l.pool.clone(),
+                })
+                .collect(),
         })
     }
 }

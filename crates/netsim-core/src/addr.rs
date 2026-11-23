@@ -104,6 +104,23 @@ impl Prefix {
         len_to_mask(self.len)
     }
 
+    /// Dirección de difusión dirigida de la red.
+    pub fn broadcast(self) -> Ipv4Addr {
+        Ipv4Addr::from(u32::from(self.network) | !u32::from(self.mask()))
+    }
+
+    /// Hosts utilizables, en orden (sin red ni difusión salvo en /31 y /32).
+    pub fn hosts(self) -> impl Iterator<Item = Ipv4Addr> {
+        let net = u32::from(self.network);
+        let bcast = u32::from(self.broadcast());
+        let (first, last) = if self.len >= 31 {
+            (net, bcast)
+        } else {
+            (net + 1, bcast - 1)
+        };
+        (first..=last).map(Ipv4Addr::from)
+    }
+
     /// `10.0.0.0/8`.
     pub fn parse_cidr(s: &str) -> Option<Self> {
         let (a, l) = s.trim().split_once('/')?;

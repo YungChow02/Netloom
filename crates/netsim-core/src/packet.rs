@@ -8,14 +8,24 @@ use crate::addr::MacAddr;
 
 pub const ETHERTYPE_IPV4: u16 = 0x0800;
 pub const ETHERTYPE_ARP: u16 = 0x0806;
+pub const TPID_8021Q: u16 = 0x8100;
 pub const IPPROTO_ICMP: u8 = 1;
+pub const IPPROTO_TCP: u8 = 6;
+pub const IPPROTO_UDP: u8 = 17;
 /// Bytes de datos de un eco ICMP, como el ping de escritorio habitual.
 pub const ECHO_DATA_BYTES: u16 = 32;
+
+pub const PORT_DNS: u16 = 53;
+pub const PORT_DHCP_SERVER: u16 = 67;
+pub const PORT_DHCP_CLIENT: u16 = 68;
+pub const PORT_HTTP: u16 = 80;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub src: MacAddr,
     pub dst: MacAddr,
+    /// Etiqueta 802.1Q, si la trama va etiquetada por un trunk.
+    pub vlan: Option<u16>,
     pub payload: L3,
 }
 
@@ -46,7 +56,14 @@ pub struct Ipv4 {
     pub dst: Ipv4Addr,
     pub ttl: u8,
     pub id: u16,
-    pub icmp: Icmp,
+    pub payload: IpPayload,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IpPayload {
+    Icmp(Icmp),
+    Udp(Udp),
+    Tcp(Tcp),
 }
 
 /// Datos mínimos del paquete original que viajan dentro de un error ICMP.
@@ -62,6 +79,7 @@ pub struct Quoted {
 pub enum Unreachable {
     Net = 0,
     Host = 1,
+    Port = 3,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,12 +90,90 @@ pub enum Icmp {
     TimeExceeded { quoted: Quoted },
 }
 
-/// Protocolo visible en la línea de tiempo y en los filtros.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Udp {
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub app: App,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// Banderas de la cabecera TCP (son bits del protocolo, no un estado).
+#[allow(clippy::struct_excessive_bools)]
+pub struct TcpFlags {
+    pub syn: bool,
+    pub ack: bool,
+    pub fin: bool,
+    pub rst: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tcp {
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub seq: u32,
+    pub ack: u32,
+    pub flags: TcpFlags,
+    pub app: Option<App>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum App {
+    Dhcp(Dhcp),
+    Dns(Dns),
+    Http(Http),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DhcpOp {
+    Discover,
+    Offer,
+    Request,
+    Ack,
+    Nak,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dhcp {
+    pub op: DhcpOp,
+    pub xid: u32,
+    pub client_mac: MacAddr,
+    /// Dirección ofrecida o asignada.
+    pub yiaddr: Ipv4Addr,
+    /// Relay que reenvió la petición (0.0.0.0 si no hubo).
+    pub giaddr: Ipv4Addr,
+    /// Servidor que ofrece (opción 54).
+    pub server: Ipv4Addr,
+    pub prefix_len: Option<u8>,
+    pub router: Option<Ipv4Addr>,
+    pub dns: Option<Ipv4Addr>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dns {
+    pub id: u16,
+    pub name: String,
+    pub response: bool,
+    /// Respuesta A; `None` en una respuesta significa "el nombre no existe".
+    pub answer: Option<Ipv4Addr>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Http {
+    Get { host: String, path: String },
+    Response { status: u16, body: String },
+}
+
+/// Protocolo visible en la línea de tiempo y en los filtros (el de la capa más alta).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
     Arp,
     Icmp,
+    Dhcp,
+    Dns,
+    Tcp,
+    Http,
 }
 
 /// Una capa del inspector. Las claves de campo son estables: la UI las traduce.
@@ -88,11 +184,121 @@ pub struct Layer {
     pub fields: Vec<(&'static str, String)>,
 }
 
+impl App {
+    fn protocol(&self) -> Protocol {
+        match self {
+            Self::Dhcp(_) => Protocol::Dhcp,
+            Self::Dns(_) => Protocol::Dns,
+            Self::Http(_) => Protocol::Http,
+        }
+    }
+
+    pub(crate) fn len(&self) -> u16 {
+        match self {
+            Self::Dhcp(_) => 300,
+            Self::Dns(d) => {
+                12 + u16::try_from(d.name.len()).unwrap_or(255)
+                    + if d.answer.is_some() { 16 } else { 4 }
+            }
+            Self::Http(Http::Get { host, path }) => {
+                u16::try_from(30 + host.len() + path.len()).unwrap_or(u16::MAX)
+            }
+            Self::Http(Http::Response { body, .. }) => {
+                u16::try_from(60 + body.len()).unwrap_or(u16::MAX)
+            }
+        }
+    }
+
+    fn layer(&self) -> Layer {
+        match self {
+            Self::Dhcp(d) => {
+                let op = match d.op {
+                    DhcpOp::Discover => "discover",
+                    DhcpOp::Offer => "offer",
+                    DhcpOp::Request => "request",
+                    DhcpOp::Ack => "ack",
+                    DhcpOp::Nak => "nak",
+                };
+                let mut fields = vec![
+                    ("dhcpType", op.to_owned()),
+                    ("xid", format!("0x{:08x}", d.xid)),
+                    ("clientMac", d.client_mac.to_string()),
+                ];
+                if !d.yiaddr.is_unspecified() {
+                    fields.push(("yourIp", d.yiaddr.to_string()));
+                }
+                if !d.giaddr.is_unspecified() {
+                    fields.push(("relayIp", d.giaddr.to_string()));
+                }
+                if !d.server.is_unspecified() {
+                    fields.push(("serverId", d.server.to_string()));
+                }
+                if let Some(l) = d.prefix_len {
+                    fields.push(("mask", crate::addr::len_to_mask(l).to_string()));
+                }
+                if let Some(r) = d.router {
+                    fields.push(("router", r.to_string()));
+                }
+                if let Some(s) = d.dns {
+                    fields.push(("dnsServer", s.to_string()));
+                }
+                Layer {
+                    osi: 7,
+                    name: "DHCP",
+                    fields,
+                }
+            }
+            Self::Dns(d) => {
+                let mut fields = vec![
+                    ("dnsId", d.id.to_string()),
+                    (
+                        "dnsKind",
+                        if d.response { "response" } else { "query" }.to_owned(),
+                    ),
+                    ("dnsName", d.name.clone()),
+                ];
+                if d.response {
+                    fields.push((
+                        "dnsAnswer",
+                        d.answer
+                            .map_or_else(|| "NXDOMAIN".to_owned(), |a| a.to_string()),
+                    ));
+                }
+                Layer {
+                    osi: 7,
+                    name: "DNS",
+                    fields,
+                }
+            }
+            Self::Http(Http::Get { host, path }) => Layer {
+                osi: 7,
+                name: "HTTP",
+                fields: vec![
+                    ("httpRequest", format!("GET {path}")),
+                    ("httpHost", host.clone()),
+                ],
+            },
+            Self::Http(Http::Response { status, body }) => Layer {
+                osi: 7,
+                name: "HTTP",
+                fields: vec![
+                    ("httpStatus", status.to_string()),
+                    ("httpLength", body.len().to_string()),
+                ],
+            },
+        }
+    }
+}
+
 impl Frame {
     pub fn protocol(&self) -> Protocol {
-        match self.payload {
+        match &self.payload {
             L3::Arp(_) => Protocol::Arp,
-            L3::Ipv4(_) => Protocol::Icmp,
+            L3::Ipv4(ip) => match &ip.payload {
+                IpPayload::Icmp(_) => Protocol::Icmp,
+                IpPayload::Udp(u) => u.app.protocol(),
+                IpPayload::Tcp(t) => t.app.as_ref().map_or(Protocol::Tcp, App::protocol),
+            },
         }
     }
 
@@ -103,26 +309,34 @@ impl Frame {
         }
     }
 
-    /// Tamaño en bytes en el cable (cabecera Ethernet + carga, mínimo 64).
+    /// Tamaño en bytes en el cable (cabecera Ethernet + 802.1Q + carga, mínimo 64).
     pub fn wire_len(&self) -> u16 {
         let payload = match &self.payload {
             L3::Arp(_) => 28,
-            L3::Ipv4(ip) => 20 + ip.icmp.len(),
+            L3::Ipv4(ip) => 20u16.saturating_add(ip.payload.len()),
         };
-        (14 + payload + 4).max(64)
+        let tag = if self.vlan.is_some() { 4 } else { 0 };
+        (14u16 + tag)
+            .saturating_add(payload)
+            .saturating_add(4)
+            .max(64)
     }
 
     /// Desglose por capas OSI para el inspector.
     pub fn layers(&self) -> Vec<Layer> {
+        let mut eth = vec![
+            ("dstMac", self.dst.to_string()),
+            ("srcMac", self.src.to_string()),
+        ];
+        if let Some(v) = self.vlan {
+            eth.push(("vlanTag", format!("0x{TPID_8021Q:04x} · VLAN {v}")));
+        }
+        eth.push(("etherType", format!("0x{:04x}", self.ethertype())));
+        eth.push(("length", self.wire_len().to_string()));
         let mut out = vec![Layer {
             osi: 2,
             name: "Ethernet II",
-            fields: vec![
-                ("dstMac", self.dst.to_string()),
-                ("srcMac", self.src.to_string()),
-                ("etherType", format!("0x{:04x}", self.ethertype())),
-                ("length", self.wire_len().to_string()),
-            ],
+            fields: eth,
         }];
         match &self.payload {
             L3::Arp(a) => out.push(Layer {
@@ -143,6 +357,11 @@ impl Frame {
                 ],
             }),
             L3::Ipv4(ip) => {
+                let proto = match ip.payload {
+                    IpPayload::Icmp(_) => format!("{IPPROTO_ICMP} (ICMP)"),
+                    IpPayload::Udp(_) => format!("{IPPROTO_UDP} (UDP)"),
+                    IpPayload::Tcp(_) => format!("{IPPROTO_TCP} (TCP)"),
+                };
                 out.push(Layer {
                     osi: 3,
                     name: "IPv4",
@@ -150,14 +369,66 @@ impl Frame {
                         ("srcIp", ip.src.to_string()),
                         ("dstIp", ip.dst.to_string()),
                         ("ttl", ip.ttl.to_string()),
-                        ("protocol", format!("{IPPROTO_ICMP} (ICMP)")),
+                        ("protocol", proto),
                         ("id", ip.id.to_string()),
                     ],
                 });
-                out.push(ip.icmp.layer());
+                match &ip.payload {
+                    IpPayload::Icmp(i) => out.push(i.layer()),
+                    IpPayload::Udp(u) => {
+                        out.push(Layer {
+                            osi: 4,
+                            name: "UDP",
+                            fields: vec![
+                                ("srcPort", u.src_port.to_string()),
+                                ("dstPort", u.dst_port.to_string()),
+                            ],
+                        });
+                        out.push(u.app.layer());
+                    }
+                    IpPayload::Tcp(t) => {
+                        let mut flags = Vec::new();
+                        if t.flags.syn {
+                            flags.push("SYN");
+                        }
+                        if t.flags.ack {
+                            flags.push("ACK");
+                        }
+                        if t.flags.fin {
+                            flags.push("FIN");
+                        }
+                        if t.flags.rst {
+                            flags.push("RST");
+                        }
+                        out.push(Layer {
+                            osi: 4,
+                            name: "TCP",
+                            fields: vec![
+                                ("srcPort", t.src_port.to_string()),
+                                ("dstPort", t.dst_port.to_string()),
+                                ("tcpFlags", flags.join(", ")),
+                                ("tcpSeq", t.seq.to_string()),
+                                ("tcpAck", t.ack.to_string()),
+                            ],
+                        });
+                        if let Some(app) = &t.app {
+                            out.push(app.layer());
+                        }
+                    }
+                }
             }
         }
         out
+    }
+}
+
+impl IpPayload {
+    fn len(&self) -> u16 {
+        match self {
+            Self::Icmp(i) => i.len(),
+            Self::Udp(u) => 8u16.saturating_add(u.app.len()),
+            Self::Tcp(t) => 20u16.saturating_add(t.app.as_ref().map_or(0, App::len)),
+        }
     }
 }
 
@@ -176,6 +447,13 @@ impl Icmp {
             Self::EchoRequest { .. } => (8, 0),
             Self::TimeExceeded { .. } => (11, 0),
         }
+    }
+
+    pub fn is_error(&self) -> bool {
+        matches!(
+            self,
+            Self::DestUnreachable { .. } | Self::TimeExceeded { .. }
+        )
     }
 
     fn layer(&self) -> Layer {
@@ -216,11 +494,27 @@ mod tests {
         s.parse().expect("ip")
     }
 
+    fn ipv4(payload: IpPayload) -> Frame {
+        Frame {
+            src: MacAddr::ZERO,
+            dst: MacAddr::BROADCAST,
+            vlan: None,
+            payload: L3::Ipv4(Ipv4 {
+                src: ip("1.1.1.1"),
+                dst: ip("2.2.2.2"),
+                ttl: 64,
+                id: 1,
+                payload,
+            }),
+        }
+    }
+
     #[test]
     fn arp_layers() {
         let f = Frame {
             src: MacAddr([2, 0, 0, 0, 0, 1]),
             dst: MacAddr::BROADCAST,
+            vlan: None,
             payload: L3::Arp(Arp {
                 op: ArpOp::Request,
                 sender_mac: MacAddr([2, 0, 0, 0, 0, 1]),
@@ -238,18 +532,20 @@ mod tests {
     }
 
     #[test]
+    fn vlan_tag_shows_in_layers_and_length() {
+        let mut f = ipv4(IpPayload::Icmp(Icmp::EchoRequest { ident: 1, seq: 2 }));
+        let untagged = f.wire_len();
+        f.vlan = Some(10);
+        assert_eq!(f.wire_len(), untagged + 4);
+        assert_eq!(
+            f.layers()[0].fields[2],
+            ("vlanTag", "0x8100 · VLAN 10".to_owned())
+        );
+    }
+
+    #[test]
     fn icmp_layers_and_codes() {
-        let echo = Frame {
-            src: MacAddr::ZERO,
-            dst: MacAddr::ZERO,
-            payload: L3::Ipv4(Ipv4 {
-                src: ip("1.1.1.1"),
-                dst: ip("2.2.2.2"),
-                ttl: 128,
-                id: 7,
-                icmp: Icmp::EchoRequest { ident: 1, seq: 2 },
-            }),
-        };
+        let echo = ipv4(IpPayload::Icmp(Icmp::EchoRequest { ident: 1, seq: 2 }));
         assert_eq!(echo.protocol(), Protocol::Icmp);
         assert_eq!(echo.wire_len(), 14 + 20 + 40 + 4);
         let l = echo.layers();
@@ -269,9 +565,107 @@ mod tests {
             .type_code(),
             (3, 1)
         );
+        assert_eq!(
+            Icmp::DestUnreachable {
+                code: Unreachable::Port,
+                quoted: q
+            }
+            .type_code(),
+            (3, 3)
+        );
         assert_eq!(Icmp::TimeExceeded { quoted: q }.type_code(), (11, 0));
         assert_eq!(Icmp::EchoReply { ident: 0, seq: 0 }.type_code(), (0, 0));
-        let te = Icmp::TimeExceeded { quoted: q }.layer();
-        assert_eq!(te.fields[2].1, "1.1.1.1");
+        assert!(Icmp::TimeExceeded { quoted: q }.is_error());
+        assert_eq!(
+            Icmp::TimeExceeded { quoted: q }.layer().fields[2].1,
+            "1.1.1.1"
+        );
+    }
+
+    #[test]
+    fn udp_apps_layers() {
+        let dhcp = ipv4(IpPayload::Udp(Udp {
+            src_port: PORT_DHCP_SERVER,
+            dst_port: PORT_DHCP_CLIENT,
+            app: App::Dhcp(Dhcp {
+                op: DhcpOp::Offer,
+                xid: 0xabc,
+                client_mac: MacAddr([2, 0, 0, 0, 0, 9]),
+                yiaddr: ip("10.0.0.50"),
+                giaddr: ip("10.0.0.1"),
+                server: ip("10.0.0.1"),
+                prefix_len: Some(24),
+                router: Some(ip("10.0.0.1")),
+                dns: Some(ip("10.0.0.2")),
+            }),
+        }));
+        assert_eq!(dhcp.protocol(), Protocol::Dhcp);
+        let l = dhcp.layers();
+        assert_eq!(
+            l.iter().map(|x| x.osi).collect::<Vec<_>>(),
+            vec![2, 3, 4, 7]
+        );
+        assert!(l[3].fields.contains(&("mask", "255.255.255.0".into())));
+        assert!(l[3].fields.contains(&("relayIp", "10.0.0.1".into())));
+
+        let nx = ipv4(IpPayload::Udp(Udp {
+            src_port: PORT_DNS,
+            dst_port: 50_000,
+            app: App::Dns(Dns {
+                id: 7,
+                name: "web.lab".into(),
+                response: true,
+                answer: None,
+            }),
+        }));
+        assert_eq!(nx.protocol(), Protocol::Dns);
+        assert!(
+            nx.layers()[3]
+                .fields
+                .contains(&("dnsAnswer", "NXDOMAIN".into()))
+        );
+    }
+
+    #[test]
+    fn tcp_and_http_layers() {
+        let syn = ipv4(IpPayload::Tcp(Tcp {
+            src_port: 50_000,
+            dst_port: PORT_HTTP,
+            seq: 100,
+            ack: 0,
+            flags: TcpFlags {
+                syn: true,
+                ..TcpFlags::default()
+            },
+            app: None,
+        }));
+        assert_eq!(syn.protocol(), Protocol::Tcp);
+        assert_eq!(syn.layers()[2].fields[2].1, "SYN");
+        let get = ipv4(IpPayload::Tcp(Tcp {
+            src_port: 50_000,
+            dst_port: PORT_HTTP,
+            seq: 101,
+            ack: 501,
+            flags: TcpFlags {
+                ack: true,
+                fin: true,
+                rst: true,
+                ..TcpFlags::default()
+            },
+            app: Some(App::Http(Http::Get {
+                host: "web.lab".into(),
+                path: "/".into(),
+            })),
+        }));
+        assert_eq!(get.protocol(), Protocol::Http);
+        let l = get.layers();
+        assert_eq!(l[2].fields[2].1, "ACK, FIN, RST");
+        assert_eq!(l[3].fields[0].1, "GET /");
+        let resp = App::Http(Http::Response {
+            status: 200,
+            body: "hola".into(),
+        });
+        assert_eq!(resp.layer().fields[1].1, "4");
+        assert!(resp.len() > 60);
     }
 }

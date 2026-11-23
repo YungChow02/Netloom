@@ -6,6 +6,8 @@ import {
   GLYPHS,
   type GlyphName,
   hexToNumber,
+  type ProtocolName,
+  protocolColors,
   type ThemeName,
   themes,
 } from "@netloom/design-system";
@@ -25,8 +27,8 @@ export interface CanvasPalette {
   up: number;
   down: number;
   negotiating: number;
-  arp: number;
-  icmp: number;
+  /** Color de cada protocolo (sobres). */
+  proto: Record<ProtocolName, number>;
 }
 
 export function paletteFor(theme: ThemeName): CanvasPalette {
@@ -40,8 +42,9 @@ export function paletteFor(theme: ThemeName): CanvasPalette {
     up: hexToNumber(t["link-up"]),
     down: hexToNumber(t["link-down"]),
     negotiating: hexToNumber(t["link-negotiating"]),
-    arp: hexToNumber(t.warning),
-    icmp: hexToNumber(t["focus-ring"]),
+    proto: Object.fromEntries(
+      Object.entries(protocolColors[theme]).map(([k, v]) => [k, hexToNumber(v)]),
+    ) as Record<ProtocolName, number>,
   };
 }
 

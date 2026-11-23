@@ -1,9 +1,12 @@
 import {
   CableIcon,
   type IconProps,
+  LaptopGlyph,
+  MlSwitchGlyph,
   PcGlyph,
   PointerIcon,
   RouterGlyph,
+  ServerGlyph,
   SwitchGlyph,
 } from "@netloom/design-system";
 import type { ComponentType } from "react";
@@ -17,7 +20,10 @@ import { type Tool, useEditor } from "../store/editor.ts";
 
 const DEVICES: { kind: PlaceableKind; Icon: ComponentType<IconProps> }[] = [
   { kind: "pc", Icon: PcGlyph },
+  { kind: "laptop", Icon: LaptopGlyph },
+  { kind: "server", Icon: ServerGlyph },
   { kind: "switch-l2", Icon: SwitchGlyph },
+  { kind: "switch-l3", Icon: MlSwitchGlyph },
   { kind: "router", Icon: RouterGlyph },
 ];
 

@@ -2,6 +2,8 @@ import type { Link } from "@netloom/schema-ts";
 import { describe, expect, it } from "vitest";
 import {
   cableFor,
+  cableForMedia,
+  cablesForMedia,
   createDevice,
   fnv1a,
   freePort,
@@ -10,6 +12,7 @@ import {
   newId,
   newProject,
   nextName,
+  pickPorts,
   usedPorts,
 } from "./catalog.ts";
 
@@ -19,7 +22,8 @@ describe("catálogo", () => {
     expect(r.name).toBe("R2");
     expect(r.config.hostname).toBe("R2");
     expect(r.position).toEqual({ x: 10, y: 21 });
-    expect(r.ports.map((p) => p.id)).toEqual(["g0/0", "g0/1", "g0/2"]);
+    expect(r.ports.map((p) => p.id)).toEqual(["g0/0", "g0/1", "g0/2", "s0/0/0", "s0/0/1"]);
+    expect(r.ports.filter((p) => p.media === "serial")).toHaveLength(2);
     expect(r.config.interfaces["g0/0"]).toEqual({ shutdown: true });
     const pc = createDevice("pc", "d2", { x: 0, y: 0 }, []);
     expect(pc.config.interfaces["eth0"]).toEqual({ shutdown: false });
@@ -59,12 +63,40 @@ describe("catálogo", () => {
     expect(freePort(pc, usedPorts(links))).toBeNull();
   });
 
+  it("modelos de la Fase 2: portátil, servidor y switch L3", () => {
+    const srv = createDevice("server", "v", { x: 0, y: 0 }, []);
+    expect(srv.name).toBe("Server1");
+    expect(srv.config.httpPages).toHaveLength(1);
+    expect(srv.config.httpPages[0]?.path).toBe("/");
+    expect(srv.config.dhcpPools).toEqual([]);
+    const nb = createDevice("laptop", "n", { x: 0, y: 0 }, []);
+    expect(nb.ports).toHaveLength(1);
+    const l3 = createDevice("switch-l3", "m", { x: 0, y: 0 }, []);
+    expect(l3.ports.filter((p) => p.media === "fiber").map((p) => p.id)).toEqual(["g0/1", "g0/2"]);
+    expect(l3.config.ipRouting).toBe(false);
+  });
+
+  it("cables según el medio y elección de puertos", () => {
+    expect(cableForMedia("fiber", "switch-l2", "switch-l3")).toBe("fiber");
+    expect(cableForMedia("serial", "router", "router")).toBe("serial-dce-dte");
+    expect(cableForMedia("copper", "pc", "switch-l2")).toBe("copper-straight");
+    expect(cablesForMedia("copper")).toEqual(["copper-straight", "copper-cross"]);
+    expect(cablesForMedia("fiber")).toEqual(["fiber"]);
+    const a = createDevice("router", "a", { x: 0, y: 0 }, []);
+    const b = createDevice("router", "b", { x: 0, y: 0 }, []);
+    const used = new Set(["a|g0/0", "a|g0/1", "a|g0/2"]);
+    expect(pickPorts(a, b, used)).toEqual({ pa: "s0/0/0", pb: "s0/0/0", media: "serial" });
+    expect(pickPorts(a, b, new Set())).toEqual({ pa: "g0/0", pb: "g0/0", media: "copper" });
+    const pc = createDevice("pc", "p", { x: 0, y: 0 }, []);
+    expect(pickPorts(pc, a, new Set(["p|eth0"]))).toBeNull();
+  });
+
   it("nombres, ids y proyectos", () => {
     expect(nextName("PC", ["PC1", "PC3"])).toBe("PC2");
     expect(newId("d")).not.toBe(newId("d"));
     expect(newId("d")).toMatch(/^d-[0-9a-z]+$/);
     const p = newProject("es", "Sin título", "0.1.0");
-    expect(p.schemaVersion).toBe(1);
+    expect(p.schemaVersion).toBe(2);
     expect(p.meta.locale).toBe("es");
     expect(p.sim.seed).toMatch(/^[0-9a-f]+$/);
     expect(isPlaceable("router")).toBe(true);

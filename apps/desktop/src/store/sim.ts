@@ -4,7 +4,14 @@
  */
 import { create } from "zustand";
 import type { EngineBatch } from "../engine/protocol.ts";
-import type { ClockState, Hop, LinkInfo, Protocol, TraceEntry } from "../engine/types.ts";
+import type {
+  BrowserError,
+  ClockState,
+  Hop,
+  LinkInfo,
+  Protocol,
+  TraceEntry,
+} from "../engine/types.ts";
 
 export const TRACE_LIMIT = 5_000;
 export const TERMINAL_LIMIT = 200_000;
@@ -28,6 +35,16 @@ interface SimState {
   selected: TraceEntry | null;
   /** Aumenta cada vez que se carga otro documento (las consolas vuelven a empezar). */
   generation: number;
+  /** Última página pedida por el navegador de cada equipo. */
+  browser: Record<string, BrowserPage>;
+}
+
+export interface BrowserPage {
+  url: string;
+  loading: boolean;
+  status?: number;
+  body?: string;
+  error?: BrowserError;
 }
 
 interface SimActions {
@@ -36,6 +53,8 @@ interface SimActions {
   clearTerminal(device: string): void;
   toggleFilter(p: Protocol): void;
   select(e: TraceEntry | null): void;
+  /** El navegador empieza a cargar una URL. */
+  browse(device: string, url: string): void;
   reset(): void;
 }
 
@@ -56,9 +75,10 @@ const empty = (): SimState => ({
   clock: initialClock,
   clockAt: 0,
   terminals: {},
-  filter: { arp: true, icmp: true },
+  filter: { arp: true, icmp: true, dhcp: true, dns: true, tcp: true, http: true },
   selected: null,
   generation: 0,
+  browser: {},
 });
 
 function appendCapped(prev: string, add: string): string {
@@ -76,6 +96,7 @@ export const useSim = create<SimState & SimActions>()((set) => ({
       let trace = s.trace;
       let terminals = s.terminals;
       let selected = s.selected;
+      let browser = s.browser;
       let traceAdds = null as TraceEntry[] | null;
       const touchTerm = (device: string): TerminalBuffer => {
         if (terminals === s.terminals) terminals = { ...s.terminals };
@@ -120,6 +141,15 @@ export const useSim = create<SimState & SimActions>()((set) => ({
             if (selected && selected.step > ev.processed) selected = null;
             break;
           }
+          case "browser": {
+            if (browser === s.browser) browser = { ...s.browser };
+            const page: BrowserPage = { url: ev.url, loading: false };
+            if (ev.status != null) page.status = ev.status;
+            if (ev.body != null) page.body = ev.body;
+            if (ev.error != null) page.error = ev.error;
+            browser[ev.device] = page;
+            break;
+          }
           case "config-changed":
             // Lo procesa el puente con el documento (engine/bridge.ts).
             break;
@@ -138,7 +168,7 @@ export const useSim = create<SimState & SimActions>()((set) => ({
           delete hops[Number(key)];
         }
       }
-      return { links, hops, trace, terminals, selected, clock: b.clock, clockAt: at };
+      return { links, hops, trace, terminals, selected, browser, clock: b.clock, clockAt: at };
     });
   },
 
@@ -165,6 +195,10 @@ export const useSim = create<SimState & SimActions>()((set) => ({
 
   select(e) {
     set({ selected: e });
+  },
+
+  browse(device, url) {
+    set((s) => ({ browser: { ...s.browser, [device]: { url, loading: true } } }));
   },
 
   reset() {

@@ -170,6 +170,28 @@ export const themes: Record<ThemeName, Record<SemanticName, string>> = {
   },
 };
 
+/** Colores por protocolo (sobres del lienzo, insignias de la línea de tiempo). */
+export type ProtocolName = "arp" | "icmp" | "dhcp" | "dns" | "tcp" | "http";
+
+export const protocolColors: Record<ThemeName, Record<ProtocolName, string>> = {
+  light: {
+    arp: "#8f5c08",
+    icmp: palette.indigo[600],
+    dhcp: palette.green[600],
+    dns: "#7a35c4",
+    tcp: palette.neutral[500],
+    http: "#b23a0b",
+  },
+  dark: {
+    arp: palette.amber[400],
+    icmp: palette.indigo[300],
+    dhcp: palette.green[400],
+    dns: "#c9a2ff",
+    tcp: palette.neutral[300],
+    http: "#ff9b6a",
+  },
+};
+
 /** Convierte `#rrggbb` en el entero `0xrrggbb` que usa PixiJS. */
 export function hexToNumber(hex: string): number {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);

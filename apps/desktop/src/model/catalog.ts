@@ -1,5 +1,5 @@
 /**
- * Catálogo de dispositivos de la Fase 1 y reglas de cableado.
+ * Catálogo de dispositivos y reglas de cableado.
  * Los modelos son propios de Netloom (no imitan productos reales).
  */
 import type {
@@ -13,8 +13,15 @@ import type {
   ProjectFile,
 } from "@netloom/schema-ts";
 
-export type PlaceableKind = "pc" | "switch-l2" | "router";
-export const PLACEABLE: PlaceableKind[] = ["pc", "switch-l2", "router"];
+export type PlaceableKind = "pc" | "laptop" | "server" | "switch-l2" | "switch-l3" | "router";
+export const PLACEABLE: PlaceableKind[] = [
+  "pc",
+  "laptop",
+  "server",
+  "switch-l2",
+  "switch-l3",
+  "router",
+];
 
 interface PortSpec {
   name: string;
@@ -30,29 +37,37 @@ interface Model {
   ports: PortSpec[];
 }
 
-const copper = (name: string, speedMbps: number): PortSpec => ({
+const port = (name: string, media: PortMedia, speedMbps: number): PortSpec => ({
   name,
-  media: "copper",
+  media,
   speedMbps,
 });
+const copper = (name: string, speedMbps: number) => port(name, "copper", speedMbps);
+
+/** 24 puertos de cobre de acceso y 2 uplinks de fibra. */
+const switchPorts = (): PortSpec[] => [
+  ...Array.from({ length: 24 }, (_, i) => copper(`f0/${i + 1}`, 100)),
+  port("g0/1", "fiber", 1000),
+  port("g0/2", "fiber", 1000),
+];
 
 export const MODELS: Record<PlaceableKind, Model> = {
   pc: { kind: "pc", model: "PC-1", prefix: "PC", ports: [copper("eth0", 1000)] },
-  "switch-l2": {
-    kind: "switch-l2",
-    model: "S-24",
-    prefix: "SW",
-    ports: [
-      ...Array.from({ length: 24 }, (_, i) => copper(`f0/${i + 1}`, 100)),
-      copper("g0/1", 1000),
-      copper("g0/2", 1000),
-    ],
-  },
+  laptop: { kind: "laptop", model: "NB-1", prefix: "Laptop", ports: [copper("eth0", 1000)] },
+  server: { kind: "server", model: "SRV-1", prefix: "Server", ports: [copper("eth0", 1000)] },
+  "switch-l2": { kind: "switch-l2", model: "S-24", prefix: "SW", ports: switchPorts() },
+  "switch-l3": { kind: "switch-l3", model: "S-24L3", prefix: "MLS", ports: switchPorts() },
   router: {
     kind: "router",
-    model: "R-3G",
+    model: "R-3G2S",
     prefix: "R",
-    ports: [copper("g0/0", 1000), copper("g0/1", 1000), copper("g0/2", 1000)],
+    ports: [
+      copper("g0/0", 1000),
+      copper("g0/1", 1000),
+      copper("g0/2", 1000),
+      port("s0/0/0", "serial", 2),
+      port("s0/0/1", "serial", 2),
+    ],
   },
 };
 
@@ -106,10 +121,26 @@ function defaultConfig(kind: PlaceableKind, hostname: string, ports: PortSpec[])
   if (kind === "router") {
     // Como en el hardware real, las interfaces de un router empiezan apagadas.
     for (const p of ports) interfaces[p.name] = { shutdown: true };
-  } else if (kind === "pc") {
+  } else if (kind === "pc" || kind === "laptop" || kind === "server") {
     for (const p of ports) interfaces[p.name] = { shutdown: false };
   }
-  return { hostname, interfaces, staticRoutes: [] };
+  return {
+    hostname,
+    interfaces,
+    staticRoutes: [],
+    ipRouting: false,
+    vlans: [],
+    subinterfaces: [],
+    vlanInterfaces: [],
+    dhcpPools: [],
+    dhcpExcluded: [],
+    dnsRecords: [],
+    // Un servidor nuevo sirve una página de ejemplo para probar el navegador al momento.
+    httpPages:
+      kind === "server"
+        ? [{ path: "/", content: `${hostname}\nPágina de ejemplo servida por ${hostname}.` }]
+        : [],
+  };
 }
 
 export function createDevice(
@@ -148,6 +179,20 @@ export function cableFor(a: DeviceKind, b: DeviceKind): CableKind {
   return isMdix(a) === isMdix(b) ? "copper-cross" : "copper-straight";
 }
 
+/** Cable para un medio: fibra y serie tienen su propio tipo; el cobre depende de los equipos. */
+export function cableForMedia(media: PortMedia, a: DeviceKind, b: DeviceKind): CableKind {
+  if (media === "fiber") return "fiber";
+  if (media === "serial") return "serial-dce-dte";
+  return cableFor(a, b);
+}
+
+/** Cables que encajan en un par de puertos del medio dado (para el inspector). */
+export function cablesForMedia(media: PortMedia): CableKind[] {
+  if (media === "fiber") return ["fiber"];
+  if (media === "serial") return ["serial-dce-dte"];
+  return ["copper-straight", "copper-cross"];
+}
+
 export function usedPorts(links: Iterable<Link>): Set<string> {
   const used = new Set<string>();
   for (const l of links) {
@@ -157,9 +202,29 @@ export function usedPorts(links: Iterable<Link>): Set<string> {
   return used;
 }
 
-/** Primer puerto libre de un dispositivo, o null si están todos ocupados. */
-export function freePort(device: Device, used: Set<string>): string | null {
-  return device.ports.find((p) => !used.has(`${device.id}|${p.id}`))?.id ?? null;
+/** Primer puerto libre de un dispositivo (opcionalmente de un medio), o null. */
+export function freePort(device: Device, used: Set<string>, media?: PortMedia): string | null {
+  return (
+    device.ports.find((p) => !used.has(`${device.id}|${p.id}`) && (!media || p.media === media))
+      ?.id ?? null
+  );
+}
+
+/**
+ * Elige un par de puertos libres del mismo medio, prefiriendo cobre, luego fibra y luego
+ * serie. Devuelve null si no hay ningún medio con puerto libre en ambos lados.
+ */
+export function pickPorts(
+  a: Device,
+  b: Device,
+  used: Set<string>,
+): { pa: string; pb: string; media: PortMedia } | null {
+  for (const media of ["copper", "fiber", "serial"] as const) {
+    const pa = freePort(a, used, media);
+    const pb = freePort(b, used, media);
+    if (pa && pb) return { pa, pb, media };
+  }
+  return null;
 }
 
 export function newProject(locale: "es" | "en", title: string, appVersion: string): ProjectFile {
@@ -168,7 +233,7 @@ export function newProject(locale: "es" | "en", title: string, appVersion: strin
   globalThis.crypto.getRandomValues(seed);
   return {
     format: "netloom-topology",
-    schemaVersion: 1,
+    schemaVersion: 2,
     appVersion,
     meta: { id: newId("p"), title, createdAt: now, updatedAt: now, locale },
     sim: { seed: Array.from(seed, (v) => v.toString(16)).join(""), speed: 1 },
@@ -176,5 +241,22 @@ export function newProject(locale: "es" | "en", title: string, appVersion: strin
     links: {},
     annotations: {},
     groups: {},
+  };
+}
+
+/** Configuración vacía con todos los campos del formato actual. */
+export function emptyConfig(hostname: string): DeviceConfig {
+  return {
+    hostname,
+    interfaces: {},
+    staticRoutes: [],
+    ipRouting: false,
+    vlans: [],
+    subinterfaces: [],
+    vlanInterfaces: [],
+    dhcpPools: [],
+    dhcpExcluded: [],
+    dnsRecords: [],
+    httpPages: [],
   };
 }

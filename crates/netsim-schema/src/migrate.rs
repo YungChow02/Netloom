@@ -11,13 +11,40 @@ use crate::SchemaError;
 /// Valor fijo del campo `format`.
 pub const FORMAT_ID: &str = "netloom-topology";
 /// Versión del formato que escribe esta aplicación.
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 type Migration = fn(Value) -> Result<Value, SchemaError>;
 
 /// `MIGRATIONS[i]` convierte de la versión `i + 1` a la `i + 2`.
-/// La versión 1 es la primera, así que todavía no hay ninguna.
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: &[Migration] = &[v1_to_v2];
+
+/// v2 (Fase 2) añade VLAN, subinterfaces, SVI, DHCP, DNS y HTTP a la configuración de cada
+/// dispositivo. Los documentos v1 no tienen nada de eso: se añaden vacíos.
+fn v1_to_v2(mut v: Value) -> Result<Value, SchemaError> {
+    let Some(devices) = v.get_mut("devices").and_then(Value::as_object_mut) else {
+        return Ok(v);
+    };
+    for dev in devices.values_mut() {
+        let Some(cfg) = dev.get_mut("config").and_then(Value::as_object_mut) else {
+            return Err(SchemaError::InvalidStructure(
+                "device without config".into(),
+            ));
+        };
+        cfg.entry("ipRouting").or_insert(Value::Bool(false));
+        for key in [
+            "vlans",
+            "subinterfaces",
+            "vlanInterfaces",
+            "dhcpPools",
+            "dhcpExcluded",
+            "dnsRecords",
+            "httpPages",
+        ] {
+            cfg.entry(key).or_insert_with(|| Value::Array(Vec::new()));
+        }
+    }
+    Ok(v)
+}
 
 // Garantiza en compilación que cada versión anterior a la actual tiene su migración.
 const _: () = assert!(MIGRATIONS.len() + 1 == CURRENT_SCHEMA_VERSION as usize);
@@ -59,8 +86,43 @@ mod tests {
 
     #[test]
     fn current_version_passes_through_unchanged() {
-        let v = json!({"format": FORMAT_ID, "schemaVersion": 1, "extra": [1, 2]});
+        let v = json!({"format": FORMAT_ID, "schemaVersion": 2, "extra": [1, 2]});
         assert_eq!(migrate_value(v.clone()), Ok(v));
+    }
+
+    /// Un archivo real de la Fase 1 (v1) se abre en la v2 con los campos nuevos vacíos.
+    #[test]
+    fn v1_file_migrates_to_v2() {
+        let v1 = json!({
+            "format": FORMAT_ID, "schemaVersion": 1, "appVersion": "0.1.0",
+            "meta": {"id": "p", "title": "", "createdAt": "x", "updatedAt": "x", "locale": "es"},
+            "sim": {"seed": "s", "speed": 1.0},
+            "devices": {"d": {
+                "id": "d", "kind": "pc", "model": "PC-1", "name": "PC1",
+                "position": {"x": 0.0, "y": 0.0},
+                "ports": [{"id": "eth0", "name": "eth0", "media": "copper", "mac": "02:00:00:00:00:01", "speedMbps": 1000}],
+                "config": {"hostname": "PC1", "interfaces": {"eth0": {"shutdown": false}}, "staticRoutes": []},
+                "powered": true
+            }},
+            "links": {}, "annotations": {}, "groups": {}
+        });
+        let v2 = migrate_value(v1).expect("migra");
+        assert_eq!(v2["schemaVersion"], 2);
+        let cfg = &v2["devices"]["d"]["config"];
+        assert_eq!(cfg["ipRouting"], false);
+        assert_eq!(cfg["vlans"], json!([]));
+        assert_eq!(cfg["httpPages"], json!([]));
+        let p = crate::parse_project(&v2.to_string()).expect("parsea");
+        assert_eq!(p.devices["d"].config.dhcp_pools, Vec::new());
+    }
+
+    #[test]
+    fn v1_device_without_config_is_rejected() {
+        let v = json!({"format": FORMAT_ID, "schemaVersion": 1, "devices": {"d": {"id": "d"}}});
+        assert!(matches!(
+            migrate_value(v),
+            Err(SchemaError::InvalidStructure(_))
+        ));
     }
 
     #[test]

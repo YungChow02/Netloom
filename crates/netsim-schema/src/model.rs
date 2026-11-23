@@ -159,6 +159,31 @@ pub struct DeviceConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub default_gateway: Option<String>,
+    /// Servidor DNS del equipo (en los equipos finales; DHCP también puede darlo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub dns_server: Option<String>,
+    /// Enrutamiento entre interfaces en un switch de capa 3 (los routers siempre enrutan).
+    #[serde(default)]
+    pub ip_routing: bool,
+    #[serde(default)]
+    pub vlans: Vec<VlanConfig>,
+    /// Subinterfaces de router (`g0/0.10`) para enrutar entre VLAN por un trunk.
+    #[serde(default)]
+    pub subinterfaces: Vec<SubinterfaceConfig>,
+    /// Interfaces de VLAN (SVI) de los switches.
+    #[serde(default)]
+    pub vlan_interfaces: Vec<SviConfig>,
+    #[serde(default)]
+    pub dhcp_pools: Vec<DhcpPool>,
+    #[serde(default)]
+    pub dhcp_excluded: Vec<AddressRange>,
+    /// Registros A del servicio DNS (servidores).
+    #[serde(default)]
+    pub dns_records: Vec<DnsRecord>,
+    /// Páginas del servicio HTTP (servidores).
+    #[serde(default)]
+    pub http_pages: Vec<HttpPage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -172,6 +197,128 @@ pub struct InterfaceConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub ipv4: Option<Ipv4Config>,
+    /// Modo del puerto de un switch. Sin él: acceso en la VLAN 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub switchport: Option<SwitchportConfig>,
+    /// Relay DHCP: los DHCPDISCOVER que llegan por aquí se reenvían a este servidor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub helper_address: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum SwitchportMode {
+    #[default]
+    Access,
+    Trunk,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SwitchportConfig {
+    pub mode: SwitchportMode,
+    pub access_vlan: u16,
+    pub native_vlan: u16,
+    /// VLAN permitidas en el trunk; vacía = todas.
+    pub allowed_vlans: Vec<u16>,
+}
+
+impl Default for SwitchportConfig {
+    fn default() -> Self {
+        Self {
+            mode: SwitchportMode::Access,
+            access_vlan: 1,
+            native_vlan: 1,
+            allowed_vlans: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VlanConfig {
+    pub id: u16,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubinterfaceConfig {
+    /// Nombre completo, por ejemplo "g0/0.10".
+    pub id: String,
+    pub parent: PortId,
+    /// VLAN de la etiqueta 802.1Q (`encapsulation dot1q`); 0 = aún sin configurar.
+    pub vlan: u16,
+    pub shutdown: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ipv4: Option<Ipv4Config>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub helper_address: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SviConfig {
+    pub vlan: u16,
+    pub shutdown: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ipv4: Option<Ipv4Config>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub helper_address: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DhcpPool {
+    pub name: String,
+    /// Red en notación CIDR (`network` en la CLI).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub network: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub default_router: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub dns_server: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddressRange {
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DnsRecord {
+    pub name: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HttpPage {
+    /// Ruta, por ejemplo "/" o "/contacto".
+    pub path: String,
+    /// Contenido en texto plano: la primera línea hace de título.
+    pub content: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

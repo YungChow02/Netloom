@@ -11,14 +11,36 @@ use crate::packet::{Layer, Protocol};
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "t", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Command {
-    SetLocale { locale: Locale },
-    UpsertDevice { device: Device },
-    RemoveDevice { id: String },
-    UpsertLink { link: Link },
-    RemoveLink { id: String },
-    TerminalOpen { device: String },
-    TerminalInput { device: String, line: String },
-    TerminalInterrupt { device: String },
+    SetLocale {
+        locale: Locale,
+    },
+    UpsertDevice {
+        device: Box<Device>,
+    },
+    RemoveDevice {
+        id: String,
+    },
+    UpsertLink {
+        link: Link,
+    },
+    RemoveLink {
+        id: String,
+    },
+    TerminalOpen {
+        device: String,
+    },
+    TerminalInput {
+        device: String,
+        line: String,
+    },
+    TerminalInterrupt {
+        device: String,
+    },
+    /// El navegador del equipo abre una URL (`http://web.lab/ruta` o una IP).
+    Browse {
+        device: String,
+        url: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -115,6 +137,15 @@ pub enum Out {
         inflight: Vec<Hop>,
         links: Vec<LinkInfo>,
     },
+    /// Resultado de una carga del navegador. Si falla, `error` es un código estable
+    /// ("dns-nx", "dns-timeout", "no-dns", "refused", "timeout", "no-route", "bad-url").
+    Browser {
+        device: String,
+        url: String,
+        status: Option<u16>,
+        body: Option<String>,
+        error: Option<&'static str>,
+    },
 }
 
 /// Resultado de autocompletar con Tab.
@@ -130,6 +161,7 @@ pub struct Completion {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MacRow {
+    pub vlan: u16,
     pub mac: String,
     pub port: String,
     pub age_s: u64,
@@ -163,4 +195,32 @@ pub struct DeviceTables {
     pub mac_table: Vec<MacRow>,
     pub arp: Vec<ArpRow>,
     pub routes: Vec<RouteRow>,
+    /// Interfaces de capa 3 con su dirección efectiva (incluida la obtenida por DHCP).
+    pub interfaces: Vec<IfaceRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns: Option<String>,
+    /// Concesiones del servidor DHCP.
+    pub leases: Vec<LeaseRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IfaceRow {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix_len: Option<u8>,
+    pub dhcp: bool,
+    pub up: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaseRow {
+    pub ip: String,
+    pub mac: String,
+    pub pool: String,
 }

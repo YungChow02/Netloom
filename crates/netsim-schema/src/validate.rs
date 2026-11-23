@@ -48,6 +48,35 @@ pub fn validate(p: &ProjectFile) -> Vec<ValidationIssue> {
                 ));
             }
         }
+        for s in &d.config.subinterfaces {
+            if !seen.contains(s.parent.as_str()) {
+                issues.push(ValidationIssue::new(
+                    "subif-unknown-parent",
+                    format!("{key}/{}", s.id),
+                ));
+            }
+        }
+        let mut vlans: Vec<u16> = d.config.vlans.iter().map(|v| v.id).collect();
+        vlans.extend(d.config.vlan_interfaces.iter().map(|s| s.vlan));
+        vlans.extend(
+            d.config
+                .subinterfaces
+                .iter()
+                .map(|s| s.vlan)
+                .filter(|v| *v != 0),
+        );
+        for sp in d
+            .config
+            .interfaces
+            .values()
+            .filter_map(|i| i.switchport.as_ref())
+        {
+            vlans.extend([sp.access_vlan, sp.native_vlan]);
+            vlans.extend(sp.allowed_vlans.iter().copied());
+        }
+        if let Some(bad) = vlans.into_iter().find(|v| !(1..=4094).contains(v)) {
+            issues.push(ValidationIssue::new("bad-vlan", format!("{key}:{bad}")));
+        }
     }
 
     // Un puerto solo puede tener un cable.
@@ -205,8 +234,23 @@ mod tests {
             },
         );
         p.sim.speed = 0.0;
+        let a = p.devices.get_mut("a").expect("a");
+        a.config.subinterfaces.push(SubinterfaceConfig {
+            id: "x0.5".into(),
+            parent: "x0".into(),
+            vlan: 5,
+            shutdown: false,
+            ipv4: None,
+            helper_address: None,
+        });
+        a.config.vlans.push(VlanConfig {
+            id: 5000,
+            name: "fuera de rango".into(),
+        });
         let c = codes(&p);
         for expected in [
+            "subif-unknown-parent",
+            "bad-vlan",
             "duplicate-port",
             "device-key-mismatch",
             "config-unknown-port",

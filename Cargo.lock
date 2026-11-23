@@ -2123,6 +2123,7 @@ name = "netsim-wasm"
 version = "0.1.0"
 dependencies = [
  "netsim-core",
+ "netsim-schema",
  "serde",
  "serde_json",
  "wasm-bindgen",

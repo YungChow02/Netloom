@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use crate::api::{Command, LinkStatus, Out};
 use crate::{Engine, SimTime};
 
-fn mac(dev: &str, i: usize) -> String {
+pub(crate) fn mac(dev: &str, i: usize) -> String {
     let h = dev
         .bytes()
         .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)));
@@ -22,7 +22,7 @@ fn mac(dev: &str, i: usize) -> String {
     )
 }
 
-fn ports(dev: &str, names: &[String]) -> Vec<Port> {
+pub(crate) fn ports(dev: &str, names: &[String]) -> Vec<Port> {
     names
         .iter()
         .enumerate()
@@ -36,7 +36,7 @@ fn ports(dev: &str, names: &[String]) -> Vec<Port> {
         .collect()
 }
 
-fn device(id: &str, kind: DeviceKind, names: &[String], config: DeviceConfig) -> Device {
+pub(crate) fn device(id: &str, kind: DeviceKind, names: &[String], config: DeviceConfig) -> Device {
     Device {
         id: id.into(),
         kind,
@@ -49,14 +49,14 @@ fn device(id: &str, kind: DeviceKind, names: &[String], config: DeviceConfig) ->
     }
 }
 
-fn ipcfg(ip: &str, len: u8) -> Ipv4Config {
+pub(crate) fn ipcfg(ip: &str, len: u8) -> Ipv4Config {
     Ipv4Config::Static {
         address: ip.into(),
         prefix_length: len,
     }
 }
 
-fn pc(id: &str, ip: &str, len: u8, gw: Option<&str>) -> Device {
+pub(crate) fn pc(id: &str, ip: &str, len: u8, gw: Option<&str>) -> Device {
     let mut c = DeviceConfig {
         hostname: id.into(),
         ..DeviceConfig::default()
@@ -72,7 +72,7 @@ fn pc(id: &str, ip: &str, len: u8, gw: Option<&str>) -> Device {
     device(id, DeviceKind::Pc, &["eth0".into()], c)
 }
 
-fn switch(id: &str) -> Device {
+pub(crate) fn switch(id: &str) -> Device {
     let names: Vec<String> = (1..=8).map(|i| format!("f0/{i}")).collect();
     device(
         id,
@@ -86,7 +86,7 @@ fn switch(id: &str) -> Device {
 }
 
 /// Router con g0/0..g0/2; las interfaces listadas quedan encendidas con su IP.
-fn router(id: &str, ifaces: &[(&str, &str, u8)], routes: &[(&str, &str)]) -> Device {
+pub(crate) fn router(id: &str, ifaces: &[(&str, &str, u8)], routes: &[(&str, &str)]) -> Device {
     let names: Vec<String> = (0..3).map(|i| format!("g0/{i}")).collect();
     let mut c = DeviceConfig {
         hostname: id.into(),
@@ -123,7 +123,7 @@ fn router(id: &str, ifaces: &[(&str, &str, u8)], routes: &[(&str, &str)]) -> Dev
     device(id, DeviceKind::Router, &names, c)
 }
 
-fn link(id: &str, a: (&str, &str), b: (&str, &str), cable: CableKind) -> Link {
+pub(crate) fn link(id: &str, a: (&str, &str), b: (&str, &str), cable: CableKind) -> Link {
     Link {
         id: id.into(),
         a: Endpoint {
@@ -140,7 +140,7 @@ fn link(id: &str, a: (&str, &str), b: (&str, &str), cable: CableKind) -> Link {
 
 use CableKind::{CopperCross as X, CopperStraight as S};
 
-fn project(devices: Vec<Device>, links: Vec<Link>) -> ProjectFile {
+pub(crate) fn project(devices: Vec<Device>, links: Vec<Link>) -> ProjectFile {
     let mut p = ProjectFile::new_empty(&NewProject {
         id: "p".into(),
         title: "t".into(),
@@ -157,20 +157,20 @@ fn project(devices: Vec<Device>, links: Vec<Link>) -> ProjectFile {
     p
 }
 
-fn engine(p: &ProjectFile) -> Engine {
+pub(crate) fn engine(p: &ProjectFile) -> Engine {
     let mut e = Engine::new("seed");
     e.load_project(p);
     e
 }
 
-fn input(e: &mut Engine, dev: &str, line: &str) {
+pub(crate) fn input(e: &mut Engine, dev: &str, line: &str) {
     e.apply(Command::TerminalInput {
         device: dev.into(),
         line: line.into(),
     });
 }
 
-fn terminal(outs: &[Out], dev: &str) -> String {
+pub(crate) fn terminal(outs: &[Out], dev: &str) -> String {
     outs.iter()
         .filter_map(|o| match o {
             Out::Terminal { device, text } if device == dev => Some(text.as_str()),
@@ -179,7 +179,7 @@ fn terminal(outs: &[Out], dev: &str) -> String {
         .collect()
 }
 
-fn decisions(outs: &[Out]) -> Vec<&'static str> {
+pub(crate) fn decisions(outs: &[Out]) -> Vec<&'static str> {
     outs.iter()
         .filter_map(|o| match o {
             Out::Trace(t) => Some(t.decision.code),
@@ -188,7 +188,7 @@ fn decisions(outs: &[Out]) -> Vec<&'static str> {
         .collect()
 }
 
-fn link_state(outs: &[Out], id: &str) -> Option<(LinkStatus, Option<&'static str>)> {
+pub(crate) fn link_state(outs: &[Out], id: &str) -> Option<(LinkStatus, Option<&'static str>)> {
     outs.iter().rev().find_map(|o| match o {
         Out::LinkState(i) if i.link == id => Some((i.state, i.reason)),
         _ => None,
@@ -528,9 +528,12 @@ fn router_cli_ping_and_shows() {
     input(&mut e, "r1", "show arp");
     let text = terminal(&e.drain(), "r1");
     assert!(text.contains("C  192.168.1.0/24"), "{text}");
-    assert!(text.contains("GigabitEthernet0/0    192.168.1.1"), "{text}");
     assert!(
-        text.contains("GigabitEthernet0/2    sin asignar       apagada"),
+        text.contains("GigabitEthernet0/0      192.168.1.1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("GigabitEthernet0/2      sin asignar       apagada"),
         "{text}"
     );
     assert!(text.contains("10.0.0.20"), "{text}");
@@ -635,7 +638,7 @@ fn pc_shell_commands() {
     assert!(text.contains("No hay entradas ARP."));
     assert!(text.contains("ipconfig"));
     assert!(text.contains("«foo» no es un comando reconocido"));
-    assert!(text.contains("Uso: ping <IP>"));
+    assert!(text.contains("Uso: ping <IP|nombre>"));
     assert!(text.contains("Uso: arp -a | arp -d"));
 }
 
@@ -728,7 +731,9 @@ fn upserting_a_device_keeps_dynamic_tables() {
     e.advance(SimTime::from_secs(3));
     let mut d = pc("pc1", "192.168.1.10", 24, Some("192.168.1.254"));
     d.position = Point { x: 50.0, y: 50.0 };
-    e.apply(Command::UpsertDevice { device: d });
+    e.apply(Command::UpsertDevice {
+        device: Box::new(d),
+    });
     assert_eq!(e.tables("pc1").expect("pc1").arp.len(), 1);
 }
 

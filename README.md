@@ -2,7 +2,7 @@
 
 Simulador visual de redes de escritorio: arrastra dispositivos, conéctalos, configúralos y observa cómo viajan los paquetes.
 
-> **Estado: Fase 1 (MVP).** PC, switch y router; cables con autoselección; Ethernet, ARP, IPv4, ICMP y rutas estáticas; consola CLI y símbolo del sistema; modo simulación con sobres animados, línea de tiempo e inspector por capas; guardar, abrir, autoguardado y deshacer/rehacer. Detalle y limitaciones en [docs/fase-1.md](docs/fase-1.md); plan completo en [docs/00-arquitectura.md](docs/00-arquitectura.md).
+> **Estado: Fase 2 (servicios y VLAN).** PC, portátil, servidor, switch, switch L3 y router; cables de cobre, fibra y serie; Ethernet, 802.1Q, ARP, IPv4, ICMP, UDP, TCP, DHCP (con relay), DNS y HTTP; VLAN, trunks, router-on-a-stick y SVI; navegador simulado; consola CLI y símbolo del sistema; modo simulación con sobres animados, línea de tiempo e inspector por capas; guardar, abrir, autoguardado y deshacer/rehacer. Detalle y limitaciones en [docs/fase-2.md](docs/fase-2.md) y [docs/fase-1.md](docs/fase-1.md); plan completo en [docs/00-arquitectura.md](docs/00-arquitectura.md).
 
 ## Primeros pasos en la app
 
@@ -11,6 +11,8 @@ Simulador visual de redes de escritorio: arrastra dispositivos, conéctalos, con
 3. Selecciona cada PC y pon su **dirección IPv4** en el panel derecho.
 4. Haz doble clic en un PC para abrir su **consola** y escribe `ping 192.168.1.20`.
 5. Cambia a **Simulación** (arriba), repite el ping y pulsa ▶ para ver los paquetes viajar. Haz clic en un evento para ver el paquete por capas.
+
+Para ver DHCP, DNS y web entre VLAN, abre [`examples/fase2-campus.nlt`](examples/fase2-campus.nlt), espera a que PC1 tenga dirección y abre `http://web.lab` en la pestaña **Navegador**.
 
 ### Atajos
 
@@ -28,11 +30,13 @@ Simulador visual de redes de escritorio: arrastra dispositivos, conéctalos, con
 
 ### Consola de routers y switches
 
-Modos usuario (`R1>`), privilegiado (`R1#`), configuración (`R1(config)#`) e interfaz (`R1(config-if)#`). Se aceptan abreviaturas (`conf t`, `sh ip int br`, `int g0/0`), `?` muestra la ayuda al instante y `Tab` completa.
+Modos usuario (`R1>`), privilegiado (`R1#`), configuración (`R1(config)#`), interfaz (`R1(config-if)#`), subinterfaz (`R1(config-subif)#`), VLAN (`SW1(config-vlan)#`) y pool DHCP (`R1(dhcp-config)#`). Se aceptan abreviaturas (`conf t`, `sh ip int br`, `int g0/0`), `?` muestra la ayuda al instante y `Tab` completa.
 
 `enable` · `disable` · `configure terminal` · `hostname <nombre>` · `interface <iface>` · `ip address <ip> <máscara>` · `[no] shutdown` · `description <texto>` · `ip route <red> <máscara> <siguiente-salto|iface>` · `no ip route …` · `ping <ip>` · `show ip interface brief` · `show ip route` · `show arp` · `show mac address-table` · `show running-config` · `do <comando>` · `end` · `exit`
 
-En los PC: `ipconfig` · `ping <ip> [-n N]` · `arp -a` · `arp -d` · `help` · `cls`.
+Fase 2: `interface g0/0.10` · `encapsulation dot1q <vlan>` · `interface vlan <id>` · `ip helper-address <ip>` · `ip routing` · `ip default-gateway <ip>` · `vlan <id>` · `name <texto>` · `no vlan <id>` · `switchport mode access|trunk` · `switchport access vlan <id>` · `switchport trunk native vlan <id>` · `switchport trunk allowed vlan <lista>` · `ip dhcp pool <nombre>` · `network <red> <máscara>` · `default-router <ip>` · `dns-server <ip>` · `ip dhcp excluded-address <ip> [<ip>]` · `show vlan brief` · `show interfaces trunk` · `show ip dhcp binding`
+
+En los PC, portátiles y servidores: `ipconfig` · `ipconfig /renew` · `ipconfig /release` · `ping <ip|nombre> [-n N]` · `nslookup <nombre>` · `arp -a` · `arp -d` · `help` · `cls`.
 
 ## Requisitos
 
@@ -92,6 +96,7 @@ crates/netsim-wasm/    Bindings WebAssembly del motor para el Web Worker
 packages/design-system Tokens (claro/oscuro), estilos base, iconos propios
 packages/schema-ts/    Tipos TS generados desde netsim-schema (no editar a mano)
 docs/                  Arquitectura, plan por fases, versiones verificadas
+examples/              Proyectos de ejemplo (scripts/gen-examples.mjs los regenera)
 ```
 
 ## Uso del lienzo

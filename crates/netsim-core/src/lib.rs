@@ -17,6 +17,7 @@ pub mod packet;
 mod pcshell;
 mod rng;
 mod sched;
+mod services;
 mod time;
 
 pub use api::{Command, Completion, DeviceTables, Out};
@@ -36,3 +37,6 @@ pub use crate::core::LINK_DELAY;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_phase2;

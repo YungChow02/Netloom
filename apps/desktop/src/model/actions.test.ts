@@ -12,7 +12,7 @@ import {
   setPowered,
   updateConfig,
 } from "./actions.ts";
-import { newProject } from "./catalog.ts";
+import { emptyConfig, newProject } from "./catalog.ts";
 
 const doc = () => useDocument.getState().doc;
 
@@ -78,7 +78,7 @@ describe("acciones de edición", () => {
       c.interfaces["g0/0"] = { shutdown: false };
     });
     expect(doc().devices[a]?.config.interfaces["g0/0"]?.shutdown).toBe(false);
-    applyEngineConfig(a, { hostname: "Core", interfaces: {}, staticRoutes: [] });
+    applyEngineConfig(a, emptyConfig("Core"));
     expect(doc().devices[a]?.name).toBe("Core");
     setPowered(a, false);
     expect(doc().devices[a]?.powered).toBe(false);

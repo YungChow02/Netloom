@@ -4,7 +4,7 @@
  * información por sí solo, pasa `title`.
  */
 import type { ReactNode, SVGProps } from "react";
-import { GLYPHS, type GlyphName } from "./glyphs.ts";
+import { GLYPHS, type GlyphName, glyphFor } from "./glyphs.ts";
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "children"> {
   size?: number;
@@ -61,6 +61,12 @@ export const MonitorIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="3" y="4" width="18" height="12" rx="2" />
     <path d="M8 20h8M12 16v4" />
+  </Icon>
+);
+
+export const ArrowRightIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
   </Icon>
 );
 
@@ -126,6 +132,14 @@ function Glyph({ glyph, ...p }: IconProps & { glyph: GlyphName }) {
 export const RouterGlyph = (p: IconProps) => <Glyph {...p} glyph="router" />;
 export const SwitchGlyph = (p: IconProps) => <Glyph {...p} glyph="switch" />;
 export const PcGlyph = (p: IconProps) => <Glyph {...p} glyph="pc" />;
+export const LaptopGlyph = (p: IconProps) => <Glyph {...p} glyph="laptop" />;
+export const ServerGlyph = (p: IconProps) => <Glyph {...p} glyph="server" />;
+export const MlSwitchGlyph = (p: IconProps) => <Glyph {...p} glyph="mlswitch" />;
+
+/** Glifo de cualquier tipo de dispositivo del documento. */
+export const DeviceGlyph = ({ kind, ...p }: IconProps & { kind: string }) => (
+  <Glyph {...p} glyph={glyphFor(kind)} />
+);
 
 /* ---- Herramientas y acciones ---- */
 

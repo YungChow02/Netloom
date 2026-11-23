@@ -4,12 +4,12 @@
 import type { CableKind, Device, DeviceConfig, Link, ProjectFile } from "@netloom/schema-ts";
 import { useDocument } from "../store/document.ts";
 import {
-  cableFor,
+  cableForMedia,
   createDevice,
-  freePort,
   isMdix,
   newId,
   type PlaceableKind,
+  pickPorts,
   usedPorts,
 } from "./catalog.ts";
 
@@ -66,14 +66,14 @@ export function connect(a: string, b: string): ConnectResult {
   if (a === b) return { ok: false, reason: "same-device" };
   if (wouldCreateL2Loop(p, a, b)) return { ok: false, reason: "l2-loop" };
   const used = usedPorts(Object.values(p.links));
-  const pa = freePort(da, used);
-  const pb = freePort(db, used);
-  if (!pa || !pb) return { ok: false, reason: "no-free-port" };
+  // Un par de puertos del mismo medio (cobre, fibra o serie) con su cable correcto.
+  const pick = pickPorts(da, db, used);
+  if (!pick) return { ok: false, reason: "no-free-port" };
   const link: Link = {
     id: newId("l"),
-    a: { device: a, port: pa },
-    b: { device: b, port: pb },
-    cable: cableFor(da.kind, db.kind),
+    a: { device: a, port: pick.pa },
+    b: { device: b, port: pick.pb },
+    cable: cableForMedia(pick.media, da.kind, db.kind),
   };
   useDocument.getState().apply("history.connect", (d) => {
     d.links[link.id] = link;

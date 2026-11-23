@@ -34,6 +34,8 @@ export interface ValidateResult {
   schemaVersion: number;
   devices: number;
   links: number;
+  /** Documento migrado a la versión actual y con todos sus campos. */
+  normalized: string;
 }
 
 export interface LoadResult {

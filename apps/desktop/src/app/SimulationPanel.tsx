@@ -2,18 +2,25 @@
  * Modo simulación: controles de reproducción, filtro por protocolo, lista de eventos
  * (virtualizada) e inspector por capas OSI del evento seleccionado.
  */
-import { PauseIcon, PlayIcon, StepBackIcon, StepForwardIcon } from "@netloom/design-system";
+import {
+  PauseIcon,
+  PlayIcon,
+  protocolColors,
+  StepBackIcon,
+  StepForwardIcon,
+  themes,
+} from "@netloom/design-system";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { engineClient } from "../engine/client.ts";
 import type { EnginePost } from "../engine/protocol.ts";
 import { SPEEDS } from "../engine/runner.ts";
-import type { Protocol, TraceEntry } from "../engine/types.ts";
+import { PROTOCOLS, type TraceEntry } from "../engine/types.ts";
 import { useDocument } from "../store/document.ts";
+import { useResolvedTheme } from "../store/prefs.ts";
 import { useSim } from "../store/sim.ts";
 
 const ROW = 28;
-const PROTOCOLS: Protocol[] = ["arp", "icmp"];
 
 export function control(p: EnginePost): void {
   engineClient()?.post(p);
@@ -38,6 +45,7 @@ function EventList({ entries, names }: { entries: TraceEntry[]; names: Record<st
   const selected = useSim((s) => s.selected);
   const select = useSim((s) => s.select);
   const decision = useDecisionText();
+  const theme = useResolvedTheme();
   const ref = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ top: 0, height: 200 });
   const stick = useRef(true);
@@ -99,7 +107,14 @@ function EventList({ entries, names }: { entries: TraceEntry[]; names: Record<st
               >
                 <span className="nl-events__time">{formatTime(e.timeNs)}</span>
                 <span className="nl-events__dev">{names[e.device] ?? e.device}</span>
-                <span className="nl-proto" data-proto={e.protocol}>
+                <span
+                  className="nl-proto"
+                  data-proto={e.protocol}
+                  style={{
+                    background: protocolColors[theme][e.protocol],
+                    color: themes[theme].surface,
+                  }}
+                >
                   {e.protocol.toUpperCase()}
                 </span>
                 <span className="nl-events__text">{decision(e)}</span>
@@ -151,6 +166,7 @@ export function SimulationPanel() {
   const filter = useSim((s) => s.filter);
   const toggle = useSim((s) => s.toggleFilter);
   const devices = useDocument((s) => s.doc.devices);
+  const theme = useResolvedTheme();
   const names = useMemo(
     () => Object.fromEntries(Object.values(devices).map((d) => [d.id, d.name])),
     [devices],
@@ -238,6 +254,11 @@ export function SimulationPanel() {
               className="nl-chip"
               aria-pressed={filter[p]}
               data-proto={p}
+              style={
+                filter[p]
+                  ? { background: protocolColors[theme][p], color: themes[theme].surface }
+                  : undefined
+              }
               onClick={() => toggle(p)}
             >
               {p.toUpperCase()}

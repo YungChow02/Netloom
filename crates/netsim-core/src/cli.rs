@@ -1,28 +1,44 @@
 //! Consola de routers y switches.
 //!
-//! Los comandos se describen como datos (una tabla de patrones por modo). Con la tabla se
-//! resuelven las abreviaturas por prefijo único (`conf t`, `sh ip int br`), la ayuda con
-//! `?` y el autocompletado con Tab. Las palabras clave siguen la convención de la industria;
-//! los mensajes, la ayuda y el formato de las salidas son propios y están traducidos.
+//! Los comandos se describen como datos (una tabla de patrones por modo y tipo de equipo).
+//! Con la tabla se resuelven las abreviaturas por prefijo único (`conf t`, `sh ip int br`),
+//! la ayuda con `?` y el autocompletado con Tab. Las palabras clave siguen la convención
+//! de la industria; los mensajes, la ayuda y el formato de las salidas son propios.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use netsim_schema::{InterfaceConfig, Ipv4Config, Locale, StaticRoute};
+use netsim_schema::{
+    AddressRange, DeviceConfig, DhcpPool, InterfaceConfig, Ipv4Config, Locale, StaticRoute,
+    SubinterfaceConfig, SviConfig, SwitchportConfig, SwitchportMode, VlanConfig,
+};
 
 use crate::addr::{Prefix, mask_to_len, parse_ipv4};
 use crate::api::{Completion, LinkStatus};
 use crate::core::{Core, tr};
-use crate::device::{DeviceRt, PingStyle, Role, long_iface_name, parse_iface_addr};
+use crate::device::{
+    DeviceRt, L3Kind, PingStyle, Role, long_iface_name, normalize_iface, parse_iface_addr,
+};
+
+/// Qué interfaz se está configurando.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Port(usize),
+    /// Subinterfaz de router, por nombre (`g0/0.10`).
+    Sub(String),
+    /// Interfaz de VLAN de un switch.
+    Svi(u16),
+}
 
 /// Modo de la consola.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
     User,
     Privileged,
     Config,
-    /// Configuración de la interfaz con ese índice de puerto.
-    ConfigIf(usize),
+    ConfigIf(Target),
+    ConfigVlan(u16),
+    DhcpPool(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,15 +47,19 @@ enum M {
     P,
     C,
     I,
+    V,
+    D,
 }
 
 impl M {
-    fn of(m: Mode) -> Self {
+    fn of(m: &Mode) -> Self {
         match m {
             Mode::User => Self::U,
             Mode::Privileged => Self::P,
             Mode::Config => Self::C,
             Mode::ConfigIf(_) => Self::I,
+            Mode::ConfigVlan(_) => Self::V,
+            Mode::DhcpPool(_) => Self::D,
         }
     }
 }
@@ -50,6 +70,8 @@ enum T {
     Ip,
     Mask,
     Iface,
+    /// Número de VLAN (1-4094).
+    Vlan,
     Word,
     /// El resto de la línea (al menos una palabra).
     Rest,
@@ -64,28 +86,57 @@ enum A {
     ConfT,
     Hostname,
     Interface,
+    InterfaceVlan,
     IpAddr,
     NoIpAddr,
     Shut,
     NoShut,
     Desc,
     NoDesc,
+    Encap,
+    Helper,
+    NoHelper,
+    SwModeAccess,
+    SwModeTrunk,
+    SwAccessVlan,
+    SwNativeVlan,
+    SwAllowed,
+    Vlan,
+    NoVlan,
+    VlanName,
+    IpRouting,
+    NoIpRouting,
+    DefaultGw,
+    NoDefaultGw,
     RouteNh,
     RouteIf,
     NoRouteNh,
     NoRouteIf,
+    DhcpPool,
+    NoDhcpPool,
+    PoolNetwork,
+    PoolRouter,
+    PoolDns,
+    Excluded1,
+    Excluded2,
     Ping,
     ShIntBr,
     ShRoute,
     ShArp,
     ShMac,
+    ShVlan,
+    ShTrunk,
+    ShDhcp,
     ShRun,
     Do,
 }
 
 const ROUTER: u8 = 1;
-const SWITCH: u8 = 2;
-const BOTH: u8 = ROUTER | SWITCH;
+const L2: u8 = 2;
+const L3SW: u8 = 4;
+const SW: u8 = L2 | L3SW;
+const ROUTING: u8 = ROUTER | L3SW;
+const ALL: u8 = ROUTER | SW;
 
 struct Cmd {
     modes: &'static [M],
@@ -94,40 +145,69 @@ struct Cmd {
     a: A,
 }
 
-use T::{Iface, Ip, K, Mask, Rest, Word};
+use T::{Iface, Ip, K, Mask, Rest, Vlan, Word};
 
-const ALL: &[M] = &[M::U, M::P, M::C, M::I];
+const ANY: &[M] = &[M::U, M::P, M::C, M::I, M::V, M::D];
 const EXEC: &[M] = &[M::U, M::P];
-const CFG: &[M] = &[M::C, M::I];
+const CFG: &[M] = &[M::C, M::I, M::V, M::D];
+const GLOBAL: &[M] = &[M::C, M::I, M::V, M::D];
 
 #[rustfmt::skip]
 const CMDS: &[Cmd] = &[
-    Cmd { modes: &[M::U], roles: BOTH, toks: &[K("enable")], a: A::Enable },
-    Cmd { modes: &[M::P], roles: BOTH, toks: &[K("disable")], a: A::Disable },
-    Cmd { modes: ALL, roles: BOTH, toks: &[K("exit")], a: A::Exit },
-    Cmd { modes: CFG, roles: BOTH, toks: &[K("end")], a: A::End },
-    Cmd { modes: &[M::P], roles: BOTH, toks: &[K("configure"), K("terminal")], a: A::ConfT },
-    Cmd { modes: &[M::C], roles: BOTH, toks: &[K("hostname"), Word], a: A::Hostname },
-    Cmd { modes: CFG, roles: BOTH, toks: &[K("interface"), Iface], a: A::Interface },
-    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ip"), K("address"), Ip, Mask], a: A::IpAddr },
-    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("no"), K("ip"), K("address")], a: A::NoIpAddr },
-    Cmd { modes: &[M::I], roles: BOTH, toks: &[K("shutdown")], a: A::Shut },
-    Cmd { modes: &[M::I], roles: BOTH, toks: &[K("no"), K("shutdown")], a: A::NoShut },
-    Cmd { modes: &[M::I], roles: BOTH, toks: &[K("description"), Rest], a: A::Desc },
-    Cmd { modes: &[M::I], roles: BOTH, toks: &[K("no"), K("description")], a: A::NoDesc },
-    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("ip"), K("route"), Ip, Mask, Ip], a: A::RouteNh },
-    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("ip"), K("route"), Ip, Mask, Iface], a: A::RouteIf },
-    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ip"), K("route"), Ip, Mask, Ip], a: A::NoRouteNh },
-    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ip"), K("route"), Ip, Mask, Iface], a: A::NoRouteIf },
-    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("ping"), Ip], a: A::Ping },
-    Cmd { modes: EXEC, roles: BOTH, toks: &[K("show"), K("ip"), K("interface"), K("brief")], a: A::ShIntBr },
-    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("ip"), K("route")], a: A::ShRoute },
-    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("arp")], a: A::ShArp },
-    Cmd { modes: EXEC, roles: SWITCH, toks: &[K("show"), K("mac"), K("address-table")], a: A::ShMac },
-    Cmd { modes: &[M::P], roles: BOTH, toks: &[K("show"), K("running-config")], a: A::ShRun },
-    Cmd { modes: CFG, roles: BOTH, toks: &[K("do"), Rest], a: A::Do },
+    Cmd { modes: &[M::U], roles: ALL, toks: &[K("enable")], a: A::Enable },
+    Cmd { modes: &[M::P], roles: ALL, toks: &[K("disable")], a: A::Disable },
+    Cmd { modes: ANY, roles: ALL, toks: &[K("exit")], a: A::Exit },
+    Cmd { modes: CFG, roles: ALL, toks: &[K("end")], a: A::End },
+    Cmd { modes: &[M::P], roles: ALL, toks: &[K("configure"), K("terminal")], a: A::ConfT },
+    Cmd { modes: &[M::C], roles: ALL, toks: &[K("hostname"), Word], a: A::Hostname },
+    Cmd { modes: GLOBAL, roles: ALL, toks: &[K("interface"), Iface], a: A::Interface },
+    Cmd { modes: GLOBAL, roles: SW, toks: &[K("interface"), K("vlan"), Vlan], a: A::InterfaceVlan },
+    Cmd { modes: &[M::I], roles: ALL, toks: &[K("ip"), K("address"), Ip, Mask], a: A::IpAddr },
+    Cmd { modes: &[M::I], roles: ALL, toks: &[K("no"), K("ip"), K("address")], a: A::NoIpAddr },
+    Cmd { modes: &[M::I], roles: ALL, toks: &[K("shutdown")], a: A::Shut },
+    Cmd { modes: &[M::I], roles: ALL, toks: &[K("no"), K("shutdown")], a: A::NoShut },
+    Cmd { modes: &[M::I], roles: ALL, toks: &[K("description"), Rest], a: A::Desc },
+    Cmd { modes: &[M::I], roles: ALL, toks: &[K("no"), K("description")], a: A::NoDesc },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("encapsulation"), K("dot1q"), Vlan], a: A::Encap },
+    Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("ip"), K("helper-address"), Ip], a: A::Helper },
+    Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("no"), K("ip"), K("helper-address")], a: A::NoHelper },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("switchport"), K("mode"), K("access")], a: A::SwModeAccess },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("switchport"), K("mode"), K("trunk")], a: A::SwModeTrunk },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("switchport"), K("access"), K("vlan"), Vlan], a: A::SwAccessVlan },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("switchport"), K("trunk"), K("native"), K("vlan"), Vlan], a: A::SwNativeVlan },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("switchport"), K("trunk"), K("allowed"), K("vlan"), Word], a: A::SwAllowed },
+    Cmd { modes: GLOBAL, roles: SW, toks: &[K("vlan"), Vlan], a: A::Vlan },
+    Cmd { modes: &[M::C], roles: SW, toks: &[K("no"), K("vlan"), Vlan], a: A::NoVlan },
+    Cmd { modes: &[M::V], roles: SW, toks: &[K("name"), Word], a: A::VlanName },
+    Cmd { modes: &[M::C], roles: L3SW, toks: &[K("ip"), K("routing")], a: A::IpRouting },
+    Cmd { modes: &[M::C], roles: L3SW, toks: &[K("no"), K("ip"), K("routing")], a: A::NoIpRouting },
+    Cmd { modes: &[M::C], roles: SW, toks: &[K("ip"), K("default-gateway"), Ip], a: A::DefaultGw },
+    Cmd { modes: &[M::C], roles: SW, toks: &[K("no"), K("ip"), K("default-gateway")], a: A::NoDefaultGw },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("ip"), K("route"), Ip, Mask, Ip], a: A::RouteNh },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("ip"), K("route"), Ip, Mask, Iface], a: A::RouteIf },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("ip"), K("route"), Ip, Mask, Ip], a: A::NoRouteNh },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("ip"), K("route"), Ip, Mask, Iface], a: A::NoRouteIf },
+    Cmd { modes: GLOBAL, roles: ROUTING, toks: &[K("ip"), K("dhcp"), K("pool"), Word], a: A::DhcpPool },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("ip"), K("dhcp"), K("pool"), Word], a: A::NoDhcpPool },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("ip"), K("dhcp"), K("excluded-address"), Ip], a: A::Excluded1 },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("ip"), K("dhcp"), K("excluded-address"), Ip, Ip], a: A::Excluded2 },
+    Cmd { modes: &[M::D], roles: ROUTING, toks: &[K("network"), Ip, Mask], a: A::PoolNetwork },
+    Cmd { modes: &[M::D], roles: ROUTING, toks: &[K("default-router"), Ip], a: A::PoolRouter },
+    Cmd { modes: &[M::D], roles: ROUTING, toks: &[K("dns-server"), Ip], a: A::PoolDns },
+    Cmd { modes: EXEC, roles: ALL, toks: &[K("ping"), Ip], a: A::Ping },
+    Cmd { modes: EXEC, roles: ALL, toks: &[K("show"), K("ip"), K("interface"), K("brief")], a: A::ShIntBr },
+    Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("ip"), K("route")], a: A::ShRoute },
+    Cmd { modes: EXEC, roles: ALL, toks: &[K("show"), K("arp")], a: A::ShArp },
+    Cmd { modes: EXEC, roles: SW, toks: &[K("show"), K("mac"), K("address-table")], a: A::ShMac },
+    Cmd { modes: EXEC, roles: SW, toks: &[K("show"), K("vlan"), K("brief")], a: A::ShVlan },
+    Cmd { modes: EXEC, roles: SW, toks: &[K("show"), K("interfaces"), K("trunk")], a: A::ShTrunk },
+    Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("ip"), K("dhcp"), K("binding")], a: A::ShDhcp },
+    Cmd { modes: &[M::P], roles: ALL, toks: &[K("show"), K("running-config")], a: A::ShRun },
+    Cmd { modes: CFG, roles: ALL, toks: &[K("do"), Rest], a: A::Do },
 ];
 
+// Tabla de ayuda: una línea por palabra clave.
+#[allow(clippy::too_many_lines)]
 fn kw_help(lang: Locale, kw: &str) -> &'static str {
     match kw {
         "enable" => tr(
@@ -161,6 +241,69 @@ fn kw_help(lang: Locale, kw: &str) -> &'static str {
             "Interface IPv4 address",
         ),
         "route" => tr(lang, "Ruta estática", "Static route"),
+        "routing" => tr(
+            lang,
+            "Enrutar entre interfaces VLAN",
+            "Route between VLAN interfaces",
+        ),
+        "default-gateway" => tr(
+            lang,
+            "Puerta de enlace de gestión",
+            "Management default gateway",
+        ),
+        "helper-address" => tr(
+            lang,
+            "Reenvía DHCP a otro servidor (relay)",
+            "Forward DHCP to another server (relay)",
+        ),
+        "dhcp" => tr(lang, "Servicio DHCP", "DHCP service"),
+        "pool" => tr(
+            lang,
+            "Define un pool de direcciones",
+            "Define an address pool",
+        ),
+        "excluded-address" => tr(
+            lang,
+            "Direcciones que DHCP no repartirá",
+            "Addresses DHCP will not hand out",
+        ),
+        "network" => tr(lang, "Red del pool", "Pool network"),
+        "default-router" => tr(
+            lang,
+            "Puerta de enlace que se entrega",
+            "Gateway handed to clients",
+        ),
+        "dns-server" => tr(
+            lang,
+            "Servidor DNS que se entrega",
+            "DNS server handed to clients",
+        ),
+        "encapsulation" => tr(
+            lang,
+            "Encapsulación de la subinterfaz",
+            "Subinterface encapsulation",
+        ),
+        "dot1q" => tr(lang, "Etiqueta 802.1Q", "802.1Q tag"),
+        "switchport" => tr(lang, "Modo del puerto de switch", "Switch port mode"),
+        "mode" => tr(lang, "Acceso o trunk", "Access or trunk"),
+        "access" => tr(
+            lang,
+            "Puerto de acceso (una VLAN)",
+            "Access port (one VLAN)",
+        ),
+        "trunk" => tr(
+            lang,
+            "Trunk 802.1Q (varias VLAN)",
+            "802.1Q trunk (several VLANs)",
+        ),
+        "native" => tr(lang, "VLAN sin etiqueta del trunk", "Untagged trunk VLAN"),
+        "allowed" => tr(
+            lang,
+            "VLAN permitidas: lista o all",
+            "Allowed VLANs: list or all",
+        ),
+        "vlan" => tr(lang, "VLAN", "VLAN"),
+        "name" => tr(lang, "Nombre de la VLAN", "VLAN name"),
         "no" => tr(lang, "Anula un comando", "Negate a command"),
         "shutdown" => tr(lang, "Apaga la interfaz", "Shut the interface down"),
         "description" => tr(lang, "Descripción de la interfaz", "Interface description"),
@@ -168,8 +311,8 @@ fn kw_help(lang: Locale, kw: &str) -> &'static str {
         "show" => tr(lang, "Muestra información", "Show information"),
         "brief" => tr(
             lang,
-            "Resumen de una línea por interfaz",
-            "One line per interface",
+            "Resumen de una línea por elemento",
+            "One line per item",
         ),
         "arp" => tr(lang, "Tabla ARP", "ARP table"),
         "mac" => tr(
@@ -178,6 +321,8 @@ fn kw_help(lang: Locale, kw: &str) -> &'static str {
             "MAC address information",
         ),
         "address-table" => tr(lang, "Tabla de direcciones MAC", "MAC address table"),
+        "interfaces" => tr(lang, "Estado de las interfaces", "Interface status"),
+        "binding" => tr(lang, "Concesiones DHCP", "DHCP leases"),
         "running-config" => tr(lang, "Configuración en uso", "Current configuration"),
         "do" => tr(
             lang,
@@ -188,17 +333,36 @@ fn kw_help(lang: Locale, kw: &str) -> &'static str {
     }
 }
 
-fn applies(c: &Cmd, mode: Mode, role: Role) -> bool {
-    let r = match role {
+fn role_bits(role: Role) -> u8 {
+    match role {
         Role::Router => ROUTER,
-        Role::Switch => SWITCH,
+        Role::Switch { l3: false } => L2,
+        Role::Switch { l3: true } => L3SW,
         Role::Host | Role::Inert => 0,
-    };
-    c.roles & r != 0 && c.modes.contains(&M::of(mode))
+    }
+}
+
+fn applies(c: &Cmd, mode: &Mode, role: Role) -> bool {
+    c.roles & role_bits(role) != 0 && c.modes.contains(&M::of(mode))
 }
 
 fn rest_index(c: &Cmd) -> Option<usize> {
     c.toks.iter().position(|t| *t == Rest)
+}
+
+/// Subinterfaz escrita por el usuario (`g0/0.10`) sobre un puerto existente.
+fn sub_name(d: &DeviceRt, w: &str) -> Option<(usize, String)> {
+    if d.role != Role::Router {
+        return None;
+    }
+    let (base, num) = w.split_once('.')?;
+    let n: u16 = num.parse().ok().filter(|n| (1..=4094).contains(n))?;
+    let port = d.resolve_port(base)?;
+    Some((port, format!("{}.{n}", d.ports[port].name)))
+}
+
+fn vlan_num(w: &str) -> Option<u16> {
+    w.parse().ok().filter(|v| (1..=4094).contains(v))
 }
 
 fn tok_matches(t: T, w: &str, d: &DeviceRt) -> bool {
@@ -206,7 +370,10 @@ fn tok_matches(t: T, w: &str, d: &DeviceRt) -> bool {
         K(k) => k.starts_with(&w.to_ascii_lowercase()),
         Ip => parse_ipv4(w).is_some(),
         Mask => parse_ipv4(w).and_then(mask_to_len).is_some(),
-        Iface => d.resolve_port(w).is_some(),
+        Iface => {
+            d.resolve_port(w).is_some() || sub_name(d, w).is_some() || d.resolve_l3(w).is_some()
+        }
+        Vlan => vlan_num(w).is_some(),
         Word | Rest => true,
     }
 }
@@ -218,7 +385,7 @@ enum Filter {
 }
 
 /// Candidatos que aceptan todas las palabras dadas.
-fn filter(mode: Mode, d: &DeviceRt, words: &[&str]) -> Filter {
+fn filter(mode: &Mode, d: &DeviceRt, words: &[&str]) -> Filter {
     let mut cands: Vec<&'static Cmd> = CMDS.iter().filter(|c| applies(c, mode, d.role)).collect();
     for (i, w) in words.iter().enumerate() {
         let mut next: Vec<&'static Cmd> = cands
@@ -234,13 +401,12 @@ fn filter(mode: Mode, d: &DeviceRt, words: &[&str]) -> Filter {
             _ => None,
         };
         let kws: BTreeSet<&'static str> = next.iter().filter_map(at_kw).collect();
-        if kws.len() > 1 {
-            let lw = w.to_ascii_lowercase();
-            if let Some(exact) = kws.iter().find(|k| **k == lw).copied() {
-                next.retain(|c| at_kw(c).is_none_or(|k| k == exact));
-            } else {
-                return Filter::Ambiguous(i, kws.into_iter().collect());
-            }
+        let lw = w.to_ascii_lowercase();
+        if let Some(exact) = kws.iter().find(|k| **k == lw).copied() {
+            // Una palabra clave exacta gana a los argumentos libres y a otros prefijos.
+            next.retain(|c| at_kw(c) == Some(exact));
+        } else if kws.len() > 1 {
+            return Filter::Ambiguous(i, kws.into_iter().collect());
         }
         if next.is_empty() {
             return Filter::Invalid(i);
@@ -264,7 +430,7 @@ enum Parse {
     Incomplete,
 }
 
-fn parse(mode: Mode, d: &DeviceRt, words: &[&str]) -> Parse {
+fn parse(mode: &Mode, d: &DeviceRt, words: &[&str]) -> Parse {
     match filter(mode, d, words) {
         Filter::Invalid(i) => Parse::Invalid(i),
         Filter::Ambiguous(i, k) => Parse::Ambiguous(i, k),
@@ -290,11 +456,14 @@ fn parse(mode: Mode, d: &DeviceRt, words: &[&str]) -> Parse {
 
 /// `R1#`, `R1(config)#`…
 pub fn prompt(d: &DeviceRt) -> String {
-    let suffix = match d.mode {
+    let suffix = match &d.mode {
         Mode::User => ">",
         Mode::Privileged => "#",
         Mode::Config => "(config)#",
+        Mode::ConfigIf(Target::Sub(_)) => "(config-subif)#",
         Mode::ConfigIf(_) => "(config-if)#",
+        Mode::ConfigVlan(_) => "(config-vlan)#",
+        Mode::DhcpPool(_) => "(dhcp-config)#",
     };
     format!("{}{suffix}", d.hostname())
 }
@@ -305,9 +474,14 @@ fn arg_label(lang: Locale, t: T) -> (&'static str, &'static str) {
         Mask => ("A.B.C.D", tr(lang, "Máscara de red", "Network mask")),
         Iface => (
             "<iface>",
-            tr(lang, "Interfaz, p. ej. g0/0", "Interface, e.g. g0/0"),
+            tr(
+                lang,
+                "Interfaz, p. ej. g0/0 o g0/0.10",
+                "Interface, e.g. g0/0 or g0/0.10",
+            ),
         ),
-        Word => ("<name>", tr(lang, "Nombre", "Name")),
+        Vlan => ("<1-4094>", tr(lang, "Número de VLAN", "VLAN number")),
+        Word => ("<name>", tr(lang, "Nombre o lista", "Name or list")),
         Rest => ("<text>", tr(lang, "Texto libre", "Free text")),
         K(_) => ("", ""),
     }
@@ -320,8 +494,72 @@ fn hostname_ok(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+/// `10,20,30-32` o `all`. Vacía = todas.
+pub(crate) fn parse_vlan_list(s: &str) -> Option<Vec<u16>> {
+    if s.eq_ignore_ascii_case("all") {
+        return Some(Vec::new());
+    }
+    let mut out = BTreeSet::new();
+    for part in s.split(',') {
+        match part.split_once('-') {
+            Some((a, b)) => {
+                let (a, b) = (vlan_num(a)?, vlan_num(b)?);
+                if a > b {
+                    return None;
+                }
+                out.extend(a..=b);
+            }
+            None => {
+                out.insert(vlan_num(part)?);
+            }
+        }
+    }
+    Some(out.into_iter().collect())
+}
+
+fn vlan_list_text(v: &[u16]) -> String {
+    if v.is_empty() {
+        return "all".to_owned();
+    }
+    let mut parts = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        let start = v[i];
+        let mut end = start;
+        while i + 1 < v.len() && v[i + 1] == end + 1 {
+            i += 1;
+            end = v[i];
+        }
+        parts.push(if start == end {
+            start.to_string()
+        } else {
+            format!("{start}-{end}")
+        });
+        i += 1;
+    }
+    parts.join(",")
+}
+
 fn pad(s: &str, w: usize) -> String {
     format!("{s:<w$}")
+}
+
+fn port_cfg<'a>(cfg: &'a mut DeviceConfig, d: &DeviceRt, port: usize) -> &'a mut InterfaceConfig {
+    let p = &d.ports[port];
+    cfg.interfaces
+        .entry(p.id.clone())
+        .or_insert_with(|| InterfaceConfig {
+            shutdown: p.shutdown,
+            ..InterfaceConfig::default()
+        })
+}
+
+fn sub_cfg<'a>(cfg: &'a mut DeviceConfig, name: &str) -> Option<&'a mut SubinterfaceConfig> {
+    cfg.subinterfaces.iter_mut().find(|s| s.id == name)
+}
+
+fn svi_cfg(cfg: &mut DeviceConfig, vlan: u16) -> Option<&mut SviConfig> {
+    cfg.vlan_interfaces.iter_mut().find(|s| s.vlan == vlan)
 }
 
 impl Core {
@@ -335,7 +573,7 @@ impl Core {
         } else {
             (&words[..], None)
         };
-        let Filter::Ok(cands) = filter(d.mode, d, prefix) else {
+        let Filter::Ok(cands) = filter(&d.mode, d, prefix) else {
             return format!(
                 "% {}\n",
                 tr(lang, "Entrada no reconocida.", "Unrecognized input.")
@@ -398,7 +636,7 @@ impl Core {
             return none;
         };
         let prefix = &words[..words.len() - 1];
-        let Filter::Ok(cands) = filter(d.mode, d, prefix) else {
+        let Filter::Ok(cands) = filter(&d.mode, d, prefix) else {
             return none;
         };
         let pos = prefix.len();
@@ -442,7 +680,7 @@ impl Core {
             self.emit_prompt(dev);
             return;
         }
-        match parse(d.mode, d, &words) {
+        match parse(&d.mode, d, &words) {
             Parse::Invalid(i) => {
                 let msg = format!(
                     "% {} «{}». {}\n",
@@ -461,7 +699,7 @@ impl Core {
                     "% {} «{}»: {}\n",
                     tr(lang, "Comando ambiguo", "Ambiguous command"),
                     words[i],
-                    kws.join(", "),
+                    kws.join(", ")
                 );
                 self.out(dev, msg);
             }
@@ -481,22 +719,24 @@ impl Core {
         self.emit_prompt(dev);
     }
 
-    #[allow(clippy::too_many_lines)]
+    // Despachador de la tabla de comandos: largo por naturaleza (un brazo por acción).
+    #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
     fn exec(&mut self, dev: &str, a: A, args: &[String]) {
         let lang = self.lang;
-        let Some(d) = self.devices.get(dev) else {
+        let Some(d) = self.devices.get(dev).cloned() else {
             return;
         };
-        let mode = d.mode;
+        let mode = d.mode.clone();
         let mut cfg = d.config().clone();
-        let mut new_mode = mode;
+        let mut new_mode = mode.clone();
         let mut changed = false;
         let mut msg = String::new();
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        let cur_port = match mode {
-            Mode::ConfigIf(p) => Some(p),
+        let target = match &mode {
+            Mode::ConfigIf(t) => Some(t.clone()),
             _ => None,
         };
+        let err = |es: &'static str, en: &'static str| format!("% {}\n", tr(lang, es, en));
 
         match a {
             A::Enable | A::End => new_mode = Mode::Privileged,
@@ -505,7 +745,7 @@ impl Core {
                 new_mode = match mode {
                     Mode::User | Mode::Privileged => Mode::User,
                     Mode::Config => Mode::Privileged,
-                    Mode::ConfigIf(_) => Mode::Config,
+                    Mode::ConfigIf(_) | Mode::ConfigVlan(_) | Mode::DhcpPool(_) => Mode::Config,
                 };
             }
             A::ConfT => {
@@ -524,97 +764,300 @@ impl Core {
                     arg(0).clone_into(&mut cfg.hostname);
                     changed = true;
                 } else {
-                    msg = format!(
-                        "% {}\n",
-                        tr(
-                            lang,
-                            "Nombre no válido: empieza por letra y usa letras, números o guiones (máx. 63).",
-                            "Invalid name: start with a letter and use letters, digits or hyphens (max 63)."
-                        )
+                    msg = err(
+                        "Nombre no válido: empieza por letra y usa letras, números o guiones (máx. 63).",
+                        "Invalid name: start with a letter and use letters, digits or hyphens (max 63).",
                     );
                 }
             }
             A::Interface => {
-                if let Some(p) = d.resolve_port(arg(0)) {
-                    new_mode = Mode::ConfigIf(p);
+                if let Some((_, name)) = sub_name(&d, arg(0)) {
+                    if sub_cfg(&mut cfg, &name).is_none() {
+                        let parent = d.ports[d
+                            .resolve_port(arg(0).split('.').next().unwrap_or(""))
+                            .unwrap_or(0)]
+                        .id
+                        .clone();
+                        cfg.subinterfaces.push(SubinterfaceConfig {
+                            id: name.clone(),
+                            parent,
+                            vlan: 0,
+                            shutdown: false,
+                            ipv4: None,
+                            helper_address: None,
+                        });
+                        changed = true;
+                    }
+                    new_mode = Mode::ConfigIf(Target::Sub(name));
+                } else if let Some(p) = d.resolve_port(arg(0)) {
+                    new_mode = Mode::ConfigIf(Target::Port(p));
+                } else if let Some(i) = d.resolve_l3(arg(0))
+                    && let L3Kind::Svi(v) = d.l3[i].kind
+                {
+                    new_mode = Mode::ConfigIf(Target::Svi(v));
                 }
             }
-            A::IpAddr | A::NoIpAddr | A::Shut | A::NoShut | A::Desc | A::NoDesc => {
-                let Some(p) = cur_port else { return };
-                let port = &d.ports[p];
-                let entry =
-                    cfg.interfaces
-                        .entry(port.id.clone())
-                        .or_insert_with(|| InterfaceConfig {
-                            shutdown: port.shutdown,
-                            ..InterfaceConfig::default()
-                        });
-                match a {
-                    A::IpAddr => match parse_iface_addr(arg(0), arg(1)) {
+            A::InterfaceVlan => {
+                let v = vlan_num(arg(0)).unwrap_or(1);
+                if svi_cfg(&mut cfg, v).is_none() {
+                    cfg.vlan_interfaces.push(SviConfig {
+                        vlan: v,
+                        shutdown: false,
+                        ipv4: None,
+                        helper_address: None,
+                    });
+                    cfg.vlan_interfaces.sort_by_key(|s| s.vlan);
+                    changed = true;
+                }
+                new_mode = Mode::ConfigIf(Target::Svi(v));
+            }
+            A::IpAddr | A::NoIpAddr => {
+                let Some(t) = &target else { return };
+                let value = if a == A::IpAddr {
+                    match parse_iface_addr(arg(0), arg(1)) {
                         Ok(addr) => {
-                            let clash = d.ports.iter().enumerate().find(|(i, o)| {
-                                *i != p
-                                    && o.addr.is_some_and(|x| {
-                                        x.prefix().contains(addr.ip) || addr.prefix().contains(x.ip)
+                            let clash = d.l3.iter().find(|x| {
+                                Some(x.name.as_str()) != self.target_l3_name(&d, t).as_deref()
+                                    && x.addr.is_some_and(|y| {
+                                        y.prefix().contains(addr.ip) || addr.prefix().contains(y.ip)
                                     })
                             });
-                            if let Some((_, o)) = clash {
+                            if let Some(x) = clash {
                                 msg = format!(
                                     "% {} {} {}\n",
                                     addr.prefix(),
                                     tr(lang, "se solapa con", "overlaps with"),
-                                    o.name
+                                    x.name
                                 );
+                                None
                             } else {
-                                entry.ipv4 = Some(Ipv4Config::Static {
+                                Some(Some(Ipv4Config::Static {
                                     address: addr.ip.to_string(),
                                     prefix_length: addr.len,
-                                });
-                                changed = true;
+                                }))
                             }
                         }
                         Err(code) => {
-                            msg = format!(
-                                "% {}\n",
-                                match code {
-                                    "not-host" => tr(
-                                        lang,
-                                        "La dirección es de red o de difusión para esa máscara.",
-                                        "That is a network or broadcast address for the mask."
-                                    ),
-                                    "bad-mask" => tr(lang, "Máscara no válida.", "Invalid mask."),
-                                    _ => tr(lang, "Dirección no válida.", "Invalid address."),
-                                }
+                            msg = match code {
+                                "not-host" => err(
+                                    "La dirección es de red o de difusión para esa máscara.",
+                                    "That is a network or broadcast address for the mask.",
+                                ),
+                                "bad-mask" => err("Máscara no válida.", "Invalid mask."),
+                                _ => err("Dirección no válida.", "Invalid address."),
+                            };
+                            None
+                        }
+                    }
+                } else {
+                    Some(None)
+                };
+                if let Some(v) = value {
+                    match t {
+                        Target::Port(p) if d.role.is_switch() => {
+                            let _ = p;
+                            msg = err(
+                                "En un switch, la dirección IP va en una interfaz VLAN (interface vlan N).",
+                                "On a switch, the IP address goes on a VLAN interface (interface vlan N).",
                             );
                         }
-                    },
-                    A::NoIpAddr => {
-                        entry.ipv4 = None;
-                        changed = true;
-                    }
-                    A::Shut | A::NoShut => {
-                        entry.shutdown = a == A::Shut;
-                        changed = true;
-                        msg = format!(
-                            "{} {}: {}\n",
-                            tr(lang, "Interfaz", "Interface"),
-                            long_iface_name(&port.name),
-                            if a == A::Shut {
-                                tr(lang, "apagada administrativamente", "administratively down")
-                            } else {
-                                tr(lang, "activada", "enabled")
+                        Target::Port(p) => {
+                            port_cfg(&mut cfg, &d, *p).ipv4 = v;
+                            changed = true;
+                        }
+                        Target::Sub(n) => {
+                            if let Some(s) = sub_cfg(&mut cfg, n) {
+                                if s.vlan == 0 && a == A::IpAddr {
+                                    msg = err(
+                                        "Configura antes «encapsulation dot1q N».",
+                                        "Configure “encapsulation dot1q N” first.",
+                                    );
+                                } else {
+                                    s.ipv4 = v;
+                                    changed = true;
+                                }
                             }
-                        );
-                    }
-                    A::Desc => {
-                        entry.description = Some(arg(0).to_owned());
-                        changed = true;
-                    }
-                    _ => {
-                        entry.description = None;
-                        changed = true;
+                        }
+                        Target::Svi(vl) => {
+                            if let Some(s) = svi_cfg(&mut cfg, *vl) {
+                                s.ipv4 = v;
+                                changed = true;
+                            }
+                        }
                     }
                 }
+            }
+            A::Shut | A::NoShut => {
+                let Some(t) = &target else { return };
+                let down = a == A::Shut;
+                match t {
+                    Target::Port(p) => port_cfg(&mut cfg, &d, *p).shutdown = down,
+                    Target::Sub(n) => {
+                        if let Some(s) = sub_cfg(&mut cfg, n) {
+                            s.shutdown = down;
+                        }
+                    }
+                    Target::Svi(v) => {
+                        if let Some(s) = svi_cfg(&mut cfg, *v) {
+                            s.shutdown = down;
+                        }
+                    }
+                }
+                changed = true;
+                let name = self.target_l3_name(&d, t).unwrap_or_default();
+                msg = format!(
+                    "{} {}: {}\n",
+                    tr(lang, "Interfaz", "Interface"),
+                    long_iface_name(&name),
+                    if down {
+                        tr(lang, "apagada administrativamente", "administratively down")
+                    } else {
+                        tr(lang, "activada", "enabled")
+                    }
+                );
+            }
+            A::Desc | A::NoDesc => match &target {
+                Some(Target::Port(p)) => {
+                    port_cfg(&mut cfg, &d, *p).description =
+                        (a == A::Desc).then(|| arg(0).to_owned());
+                    changed = true;
+                }
+                _ => {
+                    msg = err(
+                        "Solo las interfaces físicas admiten descripción.",
+                        "Only physical interfaces take a description.",
+                    );
+                }
+            },
+            A::Encap => {
+                if let Some(Target::Sub(n)) = &target {
+                    let v = vlan_num(arg(0)).unwrap_or(1);
+                    if let Some(s) = sub_cfg(&mut cfg, n) {
+                        s.vlan = v;
+                        changed = true;
+                    }
+                } else {
+                    msg = err(
+                        "La encapsulación se configura en una subinterfaz (g0/0.10).",
+                        "Encapsulation is set on a subinterface (g0/0.10).",
+                    );
+                }
+            }
+            A::Helper | A::NoHelper => {
+                let value = (a == A::Helper).then(|| arg(0).to_owned());
+                match &target {
+                    Some(Target::Port(p)) if !d.role.is_switch() => {
+                        port_cfg(&mut cfg, &d, *p).helper_address = value;
+                    }
+                    Some(Target::Sub(n)) => {
+                        if let Some(s) = sub_cfg(&mut cfg, n) {
+                            s.helper_address = value;
+                        }
+                    }
+                    Some(Target::Svi(v)) => {
+                        if let Some(s) = svi_cfg(&mut cfg, *v) {
+                            s.helper_address = value;
+                        }
+                    }
+                    _ => return,
+                }
+                changed = true;
+            }
+            A::SwModeAccess | A::SwModeTrunk | A::SwAccessVlan | A::SwNativeVlan | A::SwAllowed => {
+                let Some(Target::Port(p)) = target else {
+                    msg = err(
+                        "Este comando es para puertos físicos del switch.",
+                        "This command is for physical switch ports.",
+                    );
+                    return self.finish_exec(dev, msg, None, new_mode);
+                };
+                let c = port_cfg(&mut cfg, &d, p);
+                let sp = c.switchport.get_or_insert_with(SwitchportConfig::default);
+                match a {
+                    A::SwModeAccess => sp.mode = SwitchportMode::Access,
+                    A::SwModeTrunk => sp.mode = SwitchportMode::Trunk,
+                    A::SwAccessVlan => sp.access_vlan = vlan_num(arg(0)).unwrap_or(1),
+                    A::SwNativeVlan => sp.native_vlan = vlan_num(arg(0)).unwrap_or(1),
+                    _ => {
+                        if let Some(list) = parse_vlan_list(arg(0)) {
+                            sp.allowed_vlans = list;
+                        } else {
+                            msg = err(
+                                "Lista de VLAN no válida (ej.: 10,20,30-40 o all).",
+                                "Invalid VLAN list (e.g. 10,20,30-40 or all).",
+                            );
+                            return self.finish_exec(dev, msg, None, new_mode);
+                        }
+                    }
+                }
+                changed = true;
+                if a == A::SwAccessVlan {
+                    let v = vlan_num(arg(0)).unwrap_or(1);
+                    if !cfg.vlans.iter().any(|x| x.id == v) && v != 1 {
+                        // Como en los equipos reales, asignar un puerto a una VLAN la crea.
+                        cfg.vlans.push(VlanConfig {
+                            id: v,
+                            name: format!("VLAN{v:04}"),
+                        });
+                        cfg.vlans.sort_by_key(|x| x.id);
+                        msg = format!(
+                            "% {} {v} {}\n",
+                            tr(lang, "La VLAN", "VLAN"),
+                            tr(
+                                lang,
+                                "no existía: se ha creado.",
+                                "did not exist: it has been created."
+                            )
+                        );
+                    }
+                }
+            }
+            A::Vlan => {
+                let v = vlan_num(arg(0)).unwrap_or(1);
+                if v != 1 && !cfg.vlans.iter().any(|x| x.id == v) {
+                    cfg.vlans.push(VlanConfig {
+                        id: v,
+                        name: format!("VLAN{v:04}"),
+                    });
+                    cfg.vlans.sort_by_key(|x| x.id);
+                    changed = true;
+                }
+                new_mode = Mode::ConfigVlan(v);
+            }
+            A::NoVlan => {
+                let v = vlan_num(arg(0)).unwrap_or(1);
+                if v == 1 {
+                    msg = err("La VLAN 1 no se puede borrar.", "VLAN 1 cannot be deleted.");
+                } else {
+                    let before = cfg.vlans.len();
+                    cfg.vlans.retain(|x| x.id != v);
+                    changed = cfg.vlans.len() != before;
+                }
+            }
+            A::VlanName => {
+                if let Mode::ConfigVlan(v) = mode
+                    && let Some(x) = cfg.vlans.iter_mut().find(|x| x.id == v)
+                {
+                    arg(0).clone_into(&mut x.name);
+                    changed = true;
+                } else if let Mode::ConfigVlan(1) = mode {
+                    msg = err(
+                        "La VLAN 1 no se puede renombrar.",
+                        "VLAN 1 cannot be renamed.",
+                    );
+                }
+            }
+            A::IpRouting | A::NoIpRouting => {
+                cfg.ip_routing = a == A::IpRouting;
+                changed = true;
+            }
+            A::DefaultGw => {
+                cfg.default_gateway = Some(arg(0).to_owned());
+                changed = true;
+            }
+            A::NoDefaultGw => {
+                cfg.default_gateway = None;
+                changed = true;
             }
             A::RouteNh | A::RouteIf | A::NoRouteNh | A::NoRouteIf => {
                 let (Some(net), Some(len)) =
@@ -629,7 +1072,7 @@ impl Core {
                         prefix: prefix.to_string(),
                         next_hop: (!via_if).then(|| arg(2).to_owned()),
                         exit_port: if via_if {
-                            d.resolve_port(arg(2)).map(|p| d.ports[p].id.clone())
+                            d.resolve_l3(arg(2)).map(|i| d.l3[i].name.clone())
                         } else {
                             None
                         },
@@ -650,10 +1093,7 @@ impl Core {
                         cfg.static_routes.retain(|r| !same(r));
                         changed = cfg.static_routes.len() != before;
                         if !changed {
-                            msg = format!(
-                                "% {}\n",
-                                tr(lang, "Esa ruta no existe.", "No such route.")
-                            );
+                            msg = err("Esa ruta no existe.", "No such route.");
                         }
                     }
                 } else {
@@ -669,17 +1109,60 @@ impl Core {
                     );
                 }
             }
+            A::DhcpPool => {
+                let name = arg(0).to_owned();
+                if !cfg.dhcp_pools.iter().any(|p| p.name == name) {
+                    cfg.dhcp_pools.push(DhcpPool {
+                        name: name.clone(),
+                        network: None,
+                        default_router: None,
+                        dns_server: None,
+                    });
+                    changed = true;
+                }
+                new_mode = Mode::DhcpPool(name);
+            }
+            A::NoDhcpPool => {
+                let before = cfg.dhcp_pools.len();
+                cfg.dhcp_pools.retain(|p| p.name != arg(0));
+                changed = cfg.dhcp_pools.len() != before;
+            }
+            A::PoolNetwork | A::PoolRouter | A::PoolDns => {
+                let Mode::DhcpPool(name) = &mode else { return };
+                let Some(p) = cfg.dhcp_pools.iter_mut().find(|p| &p.name == name) else {
+                    return;
+                };
+                match a {
+                    A::PoolNetwork => {
+                        let (Some(net), Some(len)) =
+                            (parse_ipv4(arg(0)), parse_ipv4(arg(1)).and_then(mask_to_len))
+                        else {
+                            return;
+                        };
+                        p.network = Some(Prefix::new(net, len).to_string());
+                    }
+                    A::PoolRouter => p.default_router = Some(arg(0).to_owned()),
+                    _ => p.dns_server = Some(arg(0).to_owned()),
+                }
+                changed = true;
+            }
+            A::Excluded1 | A::Excluded2 => {
+                let start = arg(0).to_owned();
+                let end = if a == A::Excluded2 {
+                    arg(1).to_owned()
+                } else {
+                    start.clone()
+                };
+                cfg.dhcp_excluded.push(AddressRange { start, end });
+                changed = true;
+            }
             A::Ping => {
                 if let Some(ip) = parse_ipv4(arg(0))
                     && self.start_ping(dev, ip, 5, PingStyle::Router) == Err("no-ip")
                 {
-                    msg = format!(
-                        "% {}\n",
-                        tr(
-                            lang,
-                            "Ninguna interfaz tiene dirección IP.",
-                            "No interface has an IP address."
-                        )
+                    msg = err(
+                        "Ninguna interfaz tiene dirección IP.",
+                        "No interface has an IP address.",
                     );
                 }
             }
@@ -687,43 +1170,72 @@ impl Core {
             A::ShRoute => msg = self.show_ip_route(dev),
             A::ShArp => msg = self.show_arp(dev),
             A::ShMac => msg = self.show_mac(dev),
+            A::ShVlan => msg = self.show_vlan(dev),
+            A::ShTrunk => msg = self.show_trunk(dev),
+            A::ShDhcp => msg = self.show_dhcp(dev),
             A::ShRun => msg = self.show_run(dev),
             A::Do => {
                 let words: Vec<&str> = arg(0).split_whitespace().collect();
-                let Some(d) = self.devices.get(dev) else {
-                    return;
-                };
-                match parse(Mode::Privileged, d, &words) {
+                match parse(&Mode::Privileged, &d, &words) {
                     Parse::Ok(c, sub)
                         if matches!(
                             c.a,
-                            A::ShIntBr | A::ShRoute | A::ShArp | A::ShMac | A::ShRun | A::Ping
+                            A::ShIntBr
+                                | A::ShRoute
+                                | A::ShArp
+                                | A::ShMac
+                                | A::ShVlan
+                                | A::ShTrunk
+                                | A::ShDhcp
+                                | A::ShRun
+                                | A::Ping
                         ) =>
                     {
                         self.exec(dev, c.a, &sub);
                     }
                     _ => {
-                        msg = format!(
-                            "% {}\n",
-                            tr(
-                                lang,
-                                "«do» solo admite comandos show y ping.",
-                                "“do” only accepts show and ping commands."
-                            )
+                        msg = err(
+                            "«do» solo admite comandos show y ping.",
+                            "“do” only accepts show and ping commands.",
                         );
                     }
                 }
             }
         }
+        self.finish_exec(dev, msg, changed.then_some(cfg), new_mode);
+    }
 
+    fn finish_exec(&mut self, dev: &str, msg: String, cfg: Option<DeviceConfig>, mode: Mode) {
         if !msg.is_empty() {
             self.out(dev, msg);
         }
-        if changed {
+        if let Some(cfg) = cfg {
             self.apply_config(dev, cfg);
         }
         if let Some(d) = self.devices.get_mut(dev) {
-            d.mode = new_mode;
+            d.mode = mode;
+        }
+    }
+
+    fn target_l3_name(&self, d: &DeviceRt, t: &Target) -> Option<String> {
+        let _ = self;
+        Some(match t {
+            Target::Port(p) => d.ports.get(*p)?.name.clone(),
+            Target::Sub(n) => n.clone(),
+            Target::Svi(v) => format!("vlan{v}"),
+        })
+    }
+
+    fn link_state_text(&self, dev: &str, port: usize) -> &'static str {
+        let lang = self.lang;
+        let link = self
+            .links
+            .values()
+            .find(|l| (l.a.0 == dev && l.a.1 == port) || (l.b.0 == dev && l.b.1 == port));
+        match link.map(|l| l.state) {
+            Some(LinkStatus::Up) => tr(lang, "activo", "up"),
+            Some(LinkStatus::Negotiating) => tr(lang, "negociando", "negotiating"),
+            _ => tr(lang, "inactivo", "down"),
         }
     }
 
@@ -732,36 +1244,55 @@ impl Core {
         let Some(d) = self.devices.get(dev) else {
             return String::new();
         };
+        let unassigned = tr(lang, "sin asignar", "unassigned");
         let mut s = format!(
             "{}{}{}{}\n",
-            pad(tr(lang, "Interfaz", "Interface"), 22),
+            pad(tr(lang, "Interfaz", "Interface"), 24),
             pad(tr(lang, "Dirección IP", "IP address"), 18),
             pad(tr(lang, "Admin", "Admin"), 10),
             tr(lang, "Enlace", "Link"),
         );
         for (i, p) in d.ports.iter().enumerate() {
-            let ip = p.addr.map_or_else(
-                || tr(lang, "sin asignar", "unassigned").to_owned(),
-                |a| a.ip.to_string(),
-            );
+            let ip =
+                d.l3.iter()
+                    .find(|x| x.kind == L3Kind::Phys(i))
+                    .and_then(|x| x.addr)
+                    .map_or_else(|| unassigned.to_owned(), |a| a.ip.to_string());
             let admin = if p.shutdown {
                 tr(lang, "apagada", "down")
             } else {
                 tr(lang, "activa", "up")
             };
-            let link = self
-                .links
-                .values()
-                .find(|l| (l.a.0 == dev && l.a.1 == i) || (l.b.0 == dev && l.b.1 == i));
-            let state = match link.map(|l| l.state) {
-                Some(LinkStatus::Up) => tr(lang, "activo", "up"),
-                Some(LinkStatus::Negotiating) => tr(lang, "negociando", "negotiating"),
-                _ => tr(lang, "inactivo", "down"),
+            let _ = writeln!(
+                s,
+                "{}{}{}{}",
+                pad(&long_iface_name(&p.name), 24),
+                pad(&ip, 18),
+                pad(admin, 10),
+                self.link_state_text(dev, i)
+            );
+        }
+        for (i, x) in d.l3.iter().enumerate() {
+            if matches!(x.kind, L3Kind::Phys(_)) {
+                continue;
+            }
+            let ip = x
+                .addr
+                .map_or_else(|| unassigned.to_owned(), |a| a.ip.to_string());
+            let admin = if x.shutdown {
+                tr(lang, "apagada", "down")
+            } else {
+                tr(lang, "activa", "up")
+            };
+            let link = if self.iface_up(dev, i) {
+                tr(lang, "activo", "up")
+            } else {
+                tr(lang, "inactivo", "down")
             };
             let _ = writeln!(
                 s,
-                "{}{}{}{state}",
-                pad(&long_iface_name(&p.name), 22),
+                "{}{}{}{link}",
+                pad(&long_iface_name(&x.name), 24),
                 pad(&ip, 18),
                 pad(admin, 10)
             );
@@ -780,6 +1311,14 @@ impl Core {
                 "Codes: C - connected, S - static"
             )
         );
+        if self.devices.get(dev).is_some_and(|d| !d.ip_routing) {
+            s.push_str(tr(
+                lang,
+                "El enrutamiento está desactivado (usa «ip routing»).\n",
+                "Routing is disabled (use “ip routing”).\n",
+            ));
+            return s;
+        }
         if rows.is_empty() {
             s.push_str(tr(
                 lang,
@@ -790,12 +1329,10 @@ impl Core {
         }
         for r in rows {
             let via = match (r.next_hop, r.port) {
-                (None, Some(p)) if r.code == "C" => {
-                    format!(
-                        "{}, {p}",
-                        tr(lang, "conectada directamente", "directly connected")
-                    )
-                }
+                (None, Some(p)) if r.code == "C" => format!(
+                    "{}, {p}",
+                    tr(lang, "conectada directamente", "directly connected")
+                ),
                 (Some(nh), _) => format!("{} {nh}", tr(lang, "vía", "via")),
                 (None, Some(p)) => format!("{} {p}", tr(lang, "salida", "exit")),
                 (None, None) => String::new(),
@@ -820,15 +1357,15 @@ impl Core {
             pad(tr(lang, "Edad (min)", "Age (min)"), 12),
             tr(lang, "Interfaz", "Interface"),
         );
-        for p in &d.ports {
-            if let Some(a) = p.addr {
+        for x in &d.l3 {
+            if let Some(a) = x.addr {
                 let _ = writeln!(
                     s,
                     "{}{}{}{}",
                     pad(&a.ip.to_string(), 18),
-                    pad(&p.mac.to_string(), 20),
+                    pad(&x.mac.to_string(), 20),
                     pad("-", 12),
-                    p.name
+                    x.name
                 );
             }
         }
@@ -851,7 +1388,8 @@ impl Core {
             return String::new();
         };
         let mut s = format!(
-            "{}{}{}\n",
+            "{}{}{}{}\n",
+            pad("VLAN", 6),
             pad(tr(lang, "Dirección MAC", "MAC address"), 20),
             pad(tr(lang, "Puerto", "Port"), 10),
             tr(lang, "Edad (s)", "Age (s)"),
@@ -860,11 +1398,116 @@ impl Core {
             s.push_str(tr(lang, "(sin entradas)\n", "(no entries)\n"));
         }
         for r in t.mac_table {
-            let _ = writeln!(s, "{}{}{}", pad(&r.mac, 20), pad(&r.port, 10), r.age_s);
+            let _ = writeln!(
+                s,
+                "{}{}{}{}",
+                pad(&r.vlan.to_string(), 6),
+                pad(&r.mac, 20),
+                pad(&r.port, 10),
+                r.age_s
+            );
         }
         s
     }
 
+    fn show_vlan(&self, dev: &str) -> String {
+        let lang = self.lang;
+        let Some(d) = self.devices.get(dev) else {
+            return String::new();
+        };
+        let mut s = format!(
+            "{}{}{}\n",
+            pad("VLAN", 6),
+            pad(tr(lang, "Nombre", "Name"), 22),
+            tr(lang, "Puertos de acceso", "Access ports")
+        );
+        for (id, name) in &d.vlans {
+            let ports: Vec<&str> = d
+                .ports
+                .iter()
+                .filter(|p| !p.sw.trunk && p.sw.access_vlan == *id)
+                .map(|p| p.name.as_str())
+                .collect();
+            let _ = writeln!(
+                s,
+                "{}{}{}",
+                pad(&id.to_string(), 6),
+                pad(name, 22),
+                ports.join(", ")
+            );
+        }
+        s
+    }
+
+    fn show_trunk(&self, dev: &str) -> String {
+        let lang = self.lang;
+        let Some(d) = self.devices.get(dev) else {
+            return String::new();
+        };
+        let trunks: Vec<(usize, &crate::device::PortRt)> = d
+            .ports
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.sw.trunk)
+            .collect();
+        if trunks.is_empty() {
+            return format!(
+                "{}\n",
+                tr(
+                    lang,
+                    "No hay puertos en modo trunk.",
+                    "No ports in trunk mode."
+                )
+            );
+        }
+        let mut s = format!(
+            "{}{}{}{}\n",
+            pad(tr(lang, "Puerto", "Port"), 10),
+            pad(tr(lang, "Estado", "Status"), 12),
+            pad(tr(lang, "Nativa", "Native"), 8),
+            tr(lang, "VLAN permitidas", "Allowed VLANs"),
+        );
+        for (i, p) in trunks {
+            let allowed: Vec<u16> =
+                p.sw.allowed
+                    .clone()
+                    .map_or_default(|a| a.into_iter().collect());
+            let _ = writeln!(
+                s,
+                "{}{}{}{}",
+                pad(&p.name, 10),
+                pad(self.link_state_text(dev, i), 12),
+                pad(&p.sw.native_vlan.to_string(), 8),
+                vlan_list_text(&allowed)
+            );
+        }
+        s
+    }
+
+    fn show_dhcp(&self, dev: &str) -> String {
+        let lang = self.lang;
+        let Some(t) = self.tables(dev) else {
+            return String::new();
+        };
+        if t.leases.is_empty() {
+            return format!(
+                "{}\n",
+                tr(lang, "No hay concesiones DHCP.", "No DHCP leases.")
+            );
+        }
+        let mut s = format!(
+            "{}{}{}\n",
+            pad(tr(lang, "Dirección IP", "IP address"), 18),
+            pad(tr(lang, "Dirección MAC", "MAC address"), 20),
+            tr(lang, "Pool", "Pool"),
+        );
+        for l in t.leases {
+            let _ = writeln!(s, "{}{}{}", pad(&l.ip, 18), pad(&l.mac, 20), l.pool);
+        }
+        s
+    }
+
+    #[allow(clippy::too_many_lines)]
     fn show_run(&self, dev: &str) -> String {
         let Some(d) = self.devices.get(dev) else {
             return String::new();
@@ -872,17 +1515,74 @@ impl Core {
         let cfg = d.config();
         let mut s = String::from("!\n");
         let _ = writeln!(s, "hostname {}\n!", cfg.hostname);
+        if cfg.ip_routing && matches!(d.role, Role::Switch { l3: true }) {
+            s.push_str("ip routing\n!\n");
+        }
+        for r in &cfg.dhcp_excluded {
+            if r.start == r.end {
+                let _ = writeln!(s, "ip dhcp excluded-address {}", r.start);
+            } else {
+                let _ = writeln!(s, "ip dhcp excluded-address {} {}", r.start, r.end);
+            }
+        }
+        for p in &cfg.dhcp_pools {
+            let _ = writeln!(s, "ip dhcp pool {}", p.name);
+            if let Some(pf) = p.network.as_deref().and_then(Prefix::parse_cidr) {
+                let _ = writeln!(s, " network {} {}", pf.network, pf.mask());
+            }
+            if let Some(r) = &p.default_router {
+                let _ = writeln!(s, " default-router {r}");
+            }
+            if let Some(r) = &p.dns_server {
+                let _ = writeln!(s, " dns-server {r}");
+            }
+            s.push_str("!\n");
+        }
+        for v in &cfg.vlans {
+            let _ = writeln!(s, "vlan {}\n name {}\n!", v.id, v.name);
+        }
+        let addr_line = |ipv4: Option<&Ipv4Config>| match ipv4 {
+            Some(Ipv4Config::Static {
+                address,
+                prefix_length,
+            }) => {
+                format!(
+                    " ip address {address} {}\n",
+                    crate::addr::len_to_mask(*prefix_length)
+                )
+            }
+            Some(Ipv4Config::Dhcp) => " ip address dhcp\n".to_owned(),
+            None => String::new(),
+        };
         for p in &d.ports {
+            let c = cfg.interfaces.get(&p.id);
             let _ = writeln!(s, "interface {}", p.name);
-            if let Some(desc) = cfg
-                .interfaces
-                .get(&p.id)
-                .and_then(|c| c.description.as_ref())
-            {
+            if let Some(desc) = c.and_then(|c| c.description.as_ref()) {
                 let _ = writeln!(s, " description {desc}");
             }
-            if let Some(a) = p.addr {
-                let _ = writeln!(s, " ip address {} {}", a.ip, a.prefix().mask());
+            if d.role.is_switch() {
+                let sp = c.and_then(|c| c.switchport.clone()).unwrap_or_default();
+                if sp.mode == SwitchportMode::Trunk {
+                    s.push_str(" switchport mode trunk\n");
+                    if sp.native_vlan != 1 {
+                        let _ = writeln!(s, " switchport trunk native vlan {}", sp.native_vlan);
+                    }
+                    if !sp.allowed_vlans.is_empty() {
+                        let _ = writeln!(
+                            s,
+                            " switchport trunk allowed vlan {}",
+                            vlan_list_text(&sp.allowed_vlans)
+                        );
+                    }
+                } else if sp.access_vlan != 1 {
+                    s.push_str(" switchport mode access\n");
+                    let _ = writeln!(s, " switchport access vlan {}", sp.access_vlan);
+                }
+            } else {
+                s.push_str(&addr_line(c.and_then(|c| c.ipv4.as_ref())));
+                if let Some(h) = c.and_then(|c| c.helper_address.as_ref()) {
+                    let _ = writeln!(s, " ip helper-address {h}");
+                }
             }
             s.push_str(if p.shutdown {
                 " shutdown\n"
@@ -890,6 +1590,38 @@ impl Core {
                 " no shutdown\n"
             });
             s.push_str("!\n");
+        }
+        for sub in &cfg.subinterfaces {
+            let _ = writeln!(s, "interface {}", sub.id);
+            if sub.vlan != 0 {
+                let _ = writeln!(s, " encapsulation dot1q {}", sub.vlan);
+            }
+            s.push_str(&addr_line(sub.ipv4.as_ref()));
+            if let Some(h) = &sub.helper_address {
+                let _ = writeln!(s, " ip helper-address {h}");
+            }
+            if sub.shutdown {
+                s.push_str(" shutdown\n");
+            }
+            s.push_str("!\n");
+        }
+        for svi in &cfg.vlan_interfaces {
+            let _ = writeln!(s, "interface vlan {}", svi.vlan);
+            s.push_str(&addr_line(svi.ipv4.as_ref()));
+            if let Some(h) = &svi.helper_address {
+                let _ = writeln!(s, " ip helper-address {h}");
+            }
+            s.push_str(if svi.shutdown {
+                " shutdown\n"
+            } else {
+                " no shutdown\n"
+            });
+            s.push_str("!\n");
+        }
+        if d.role.is_switch()
+            && let Some(gw) = &cfg.default_gateway
+        {
+            let _ = writeln!(s, "ip default-gateway {gw}\n!");
         }
         for r in &cfg.static_routes {
             if let Some(pf) = Prefix::parse_cidr(&r.prefix) {
@@ -939,5 +1671,32 @@ pub(crate) fn complete_with(line: &str, last: &str, opts: Vec<String>) -> Comple
                 options: opts,
             }
         }
+    }
+}
+
+/// Normaliza para comparar nombres de interfaz en pruebas y salidas.
+#[allow(dead_code)]
+pub(crate) fn same_iface(a: &str, b: &str) -> bool {
+    normalize_iface(a) == normalize_iface(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vlan_lists() {
+        assert_eq!(parse_vlan_list("all"), Some(vec![]));
+        assert_eq!(
+            parse_vlan_list("10,20,30-32"),
+            Some(vec![10, 20, 30, 31, 32])
+        );
+        assert_eq!(parse_vlan_list("20,10,10"), Some(vec![10, 20]));
+        assert_eq!(parse_vlan_list("5-3"), None);
+        assert_eq!(parse_vlan_list("0"), None);
+        assert_eq!(parse_vlan_list("x"), None);
+        assert_eq!(vlan_list_text(&[10, 20, 30, 31, 32]), "10,20,30-32");
+        assert_eq!(vlan_list_text(&[]), "all");
+        assert!(same_iface("Gi0/0", "g0/0"));
     }
 }

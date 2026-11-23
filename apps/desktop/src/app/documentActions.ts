@@ -64,7 +64,10 @@ export async function parseValidated(contents: string): Promise<ProjectFile> {
   const client = engineClient();
   if (client) {
     try {
-      await client.request({ t: "validate", json: contents });
+      // El motor devuelve el documento migrado a la versión actual: así un archivo de la
+      // Fase 1 llega a la interfaz con todos los campos de la v2.
+      const r = await client.request({ t: "validate", json: contents });
+      return JSON.parse(r.normalized) as ProjectFile;
     } catch (err) {
       if (err instanceof EngineRequestError) {
         const detail = err.failure.issues.length

@@ -156,7 +156,7 @@ impl Engine {
                                 "command prompt. Type help for the commands."
                             )
                         ),
-                        Role::Switch | Role::Router => format!(
+                        Role::Switch { .. } | Role::Router => format!(
                             "{} — {}\n",
                             d.hostname(),
                             tr(
@@ -174,7 +174,7 @@ impl Engine {
                 let role = core.devices.get(device).map(|d| d.role);
                 match role {
                     Some(Role::Host) => core.pc_input(device, line),
-                    Some(Role::Router | Role::Switch) => core.cli_input(device, line),
+                    Some(Role::Router | Role::Switch { .. }) => core.cli_input(device, line),
                     Some(Role::Inert) => {
                         let lang = core.lang;
                         core.out(
@@ -198,10 +198,20 @@ impl Engine {
                 if busy {
                     core.finish_ping(device, true);
                 } else {
+                    // Cancela resoluciones de consola y esperas de DHCP; el navegador sigue.
+                    if let Some(d) = core.devices.get_mut(device) {
+                        d.resolves.retain(|_, r| {
+                            matches!(r.then, crate::device::AfterResolve::Browse { .. })
+                        });
+                        for c in d.dhcp_clients.values_mut() {
+                            c.notify = false;
+                        }
+                    }
                     core.out(device, "^C\n");
                     core.emit_prompt(device);
                 }
             }
+            Command::Browse { device, url } => core.browse(device, url),
         }
     }
 
@@ -292,7 +302,7 @@ impl Engine {
     pub fn complete(&self, device: &str, line: &str) -> Completion {
         match self.core.devices.get(device).map(|d| d.role) {
             Some(Role::Host) => Core::pc_complete(line),
-            Some(Role::Router | Role::Switch) => self.core.cli_complete(device, line),
+            Some(Role::Router | Role::Switch { .. }) => self.core.cli_complete(device, line),
             _ => Completion {
                 line: line.to_owned(),
                 options: Vec::new(),

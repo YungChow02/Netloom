@@ -15,6 +15,22 @@ pub fn schema_version() -> u32 {
     CURRENT_SCHEMA_VERSION
 }
 
+/// Lee, migra a la versión actual y valida un documento; devuelve el JSON normalizado
+/// (con todos los campos de la versión actual), listo para la interfaz.
+///
+/// # Errors
+/// Lanza `JsError` con `{ code, message, issues }` si el documento no es válido.
+#[wasm_bindgen(js_name = normalizeJson)]
+pub fn normalize_json(json: &str) -> Result<String, JsError> {
+    let project = netsim_schema::parse_project(json)
+        .map_err(|e| JsError::new(&error_json(&EngineError::Schema(e))))?;
+    let issues = netsim_schema::validate(&project);
+    if !issues.is_empty() {
+        return Err(JsError::new(&error_json(&EngineError::Invalid(issues))));
+    }
+    netsim_schema::to_json_pretty(&project).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// Error estructurado que el Worker reenvía a la interfaz.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -187,7 +203,7 @@ mod tests {
     #[test]
     fn versions_are_exposed() {
         assert_eq!(engine_version(), ENGINE_VERSION);
-        assert_eq!(schema_version(), 1);
+        assert_eq!(schema_version(), 2);
     }
 
     #[test]

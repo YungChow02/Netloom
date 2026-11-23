@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { contrastRatio, hexToNumber, semanticNames, type ThemeName, themes } from "./tokens.ts";
+import {
+  contrastRatio,
+  hexToNumber,
+  protocolColors,
+  semanticNames,
+  type ThemeName,
+  themes,
+} from "./tokens.ts";
 
 const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
 
@@ -63,6 +70,15 @@ describe("tokens", () => {
     const t = themes[name];
     for (const s of ["link-up", "link-down", "link-negotiating", "focus-ring"] as const) {
       expect(contrastRatio(t[s], t["canvas-bg"]), s).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each(["light", "dark"] as const)("colores de protocolo legibles en el tema %s", (name) => {
+    const t = themes[name];
+    for (const [p, c] of Object.entries(protocolColors[name])) {
+      // Sobre el lienzo (sobres): 3:1. Insignias: texto del color de la superficie, 4,5:1.
+      expect(contrastRatio(c, t["canvas-bg"]), `${p} sobre lienzo`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(t.surface, c), `texto sobre insignia ${p}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 

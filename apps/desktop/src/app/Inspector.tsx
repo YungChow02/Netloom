@@ -1,11 +1,4 @@
-import {
-  glyphFor,
-  PcGlyph,
-  RouterGlyph,
-  SwitchGlyph,
-  TerminalIcon,
-  TrashIcon,
-} from "@netloom/design-system";
+import { DeviceGlyph, TerminalIcon, TrashIcon } from "@netloom/design-system";
 import type { CableKind, Device, Link, StaticRoute } from "@netloom/schema-ts";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +11,7 @@ import {
   setPowered,
   updateConfig,
 } from "../model/actions.ts";
-import { cableFor } from "../model/catalog.ts";
+import { cableForMedia, cablesForMedia } from "../model/catalog.ts";
 import {
   formatIpv4,
   lenToMask,
@@ -31,15 +24,16 @@ import {
 import { useDocument } from "../store/document.ts";
 import { useEditor } from "../store/editor.ts";
 import { useSim } from "../store/sim.ts";
+import {
+  DhcpPools,
+  DnsRecords,
+  HttpPages,
+  Subinterfaces,
+  SwitchL3,
+  SwitchVlans,
+} from "./inspector/sections.tsx";
 
 const HOSTNAME_RE = /^[A-Za-z][A-Za-z0-9-]{0,62}$/;
-
-function Glyph({ kind }: { kind: string }) {
-  const g = glyphFor(kind);
-  if (g === "router") return <RouterGlyph size={22} />;
-  if (g === "switch") return <SwitchGlyph size={22} />;
-  return <PcGlyph size={22} />;
-}
 
 function Field(props: {
   label: string;
@@ -125,19 +119,23 @@ function HostIpForm({ device }: { device: Device }) {
   const { t } = useTranslation();
   const port = device.ports[0]?.id ?? "eth0";
   const cfg = device.config.interfaces[port]?.ipv4;
+  const dhcp = cfg?.mode === "dhcp";
   const initial = {
     ip: cfg?.mode === "static" ? cfg.address : "",
     mask: cfg?.mode === "static" ? formatIpv4(lenToMask(cfg.prefixLength)) : "255.255.255.0",
     gw: device.config.defaultGateway ?? "",
+    dns: device.config.dnsServer ?? "",
   };
   const [form, setForm] = useState(initial);
   const [touched, setTouched] = useState(false);
-  const key = `${initial.ip}|${initial.mask}|${initial.gw}`;
+  const key = `${initial.ip}|${initial.mask}|${initial.gw}|${initial.dns}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: se reinicia solo cuando cambia la configuración guardada.
   useEffect(() => {
     setForm(initial);
     setTouched(false);
   }, [key]);
+  const tables = useTables(device.id);
+  const live = tables?.interfaces.find((i) => i.name === port);
 
   const v = form.ip.trim() ? validateHostAddress(form.ip, form.mask) : null;
   let gwError: string | null = null;
@@ -148,19 +146,33 @@ function HostIpForm({ device }: { device: Device }) {
     else if (v?.ok && !sameSubnet(g, v.ip, v.len)) gwError = t("inspector.errors.gw-subnet");
     else if (v?.ok && g === v.ip) gwError = t("inspector.errors.gw-self");
   }
+  const dns = form.dns.trim();
+  const dnsError = dns && parseIpv4(dns) === null ? t("inspector.errors.bad-ip") : null;
   const ipError = v && !v.ok ? t(`inspector.errors.${v.error}`) : null;
-  const canApply = touched && !ipError && !gwError;
+  const canApply = touched && (dhcp ? !dnsError : !ipError && !gwError && !dnsError);
+
+  const setMode = (mode: "static" | "dhcp") =>
+    updateConfig(device.id, mode === "dhcp" ? "history.dhcpOn" : "history.dhcpOff", (c) => {
+      const iface = c.interfaces[port] ?? { shutdown: false };
+      if (mode === "dhcp") iface.ipv4 = { mode: "dhcp" };
+      else delete iface.ipv4;
+      c.interfaces[port] = iface;
+    });
 
   const apply = (e: FormEvent) => {
     e.preventDefault();
     if (!canApply) return;
     updateConfig(device.id, "history.ip", (c) => {
-      const iface = c.interfaces[port] ?? { shutdown: false };
-      if (v?.ok) iface.ipv4 = { mode: "static", address: formatIpv4(v.ip), prefixLength: v.len };
-      else delete iface.ipv4;
-      c.interfaces[port] = iface;
-      if (gw) c.defaultGateway = gw;
-      else delete c.defaultGateway;
+      if (!dhcp) {
+        const iface = c.interfaces[port] ?? { shutdown: false };
+        if (v?.ok) iface.ipv4 = { mode: "static", address: formatIpv4(v.ip), prefixLength: v.len };
+        else delete iface.ipv4;
+        c.interfaces[port] = iface;
+        if (gw) c.defaultGateway = gw;
+        else delete c.defaultGateway;
+      }
+      if (dns) c.dnsServer = dns;
+      else delete c.dnsServer;
     });
     setTouched(false);
   };
@@ -172,30 +184,67 @@ function HostIpForm({ device }: { device: Device }) {
   return (
     <form className="nl-inspector__section" onSubmit={apply} aria-label={t("inspector.ipConfig")}>
       <h3 className="nl-inspector__h">{t("inspector.ipConfig")}</h3>
+      <fieldset className="nl-segmented nl-inspector__mode">
+        <legend className="nl-sr-only">{t("inspector.ipMode")}</legend>
+        {(["static", "dhcp"] as const).map((m) => (
+          <label key={m} className="nl-button nl-segmented__option nl-segmented__text">
+            <input
+              type="radio"
+              name={`ipmode-${device.id}`}
+              checked={(m === "dhcp") === dhcp}
+              data-testid={`ip-mode-${m}`}
+              onChange={() => setMode(m)}
+            />
+            {t(`inspector.mode_${m}`)}
+          </label>
+        ))}
+      </fieldset>
+      {dhcp ? (
+        <dl className="nl-kv" data-testid="dhcp-status">
+          <dt>{t("inspector.ip")}</dt>
+          <dd>{live?.ip ? `${live.ip}/${live.prefixLen ?? ""}` : t("inspector.waitingDhcp")}</dd>
+          <dt>{t("inspector.gateway")}</dt>
+          <dd>{tables?.gateway ?? "—"}</dd>
+          <dt>{t("inspector.dns")}</dt>
+          <dd>{tables?.dns ?? "—"}</dd>
+        </dl>
+      ) : (
+        <>
+          <Field
+            label={t("inspector.ip")}
+            value={form.ip}
+            onChange={set("ip")}
+            error={ipError}
+            placeholder="192.168.1.10"
+            mono
+            testId="ip"
+          />
+          <Field
+            label={t("inspector.mask")}
+            value={form.mask}
+            onChange={set("mask")}
+            mono
+            testId="mask"
+          />
+          <Field
+            label={t("inspector.gateway")}
+            value={form.gw}
+            onChange={set("gw")}
+            error={gwError}
+            placeholder="192.168.1.1"
+            mono
+            testId="gateway"
+          />
+        </>
+      )}
       <Field
-        label={t("inspector.ip")}
-        value={form.ip}
-        onChange={set("ip")}
-        error={ipError}
-        placeholder="192.168.1.10"
+        label={t("inspector.dns")}
+        value={form.dns}
+        onChange={set("dns")}
+        error={dnsError}
+        placeholder={dhcp ? t("inspector.fromDhcp") : "192.168.1.53"}
         mono
-        testId="ip"
-      />
-      <Field
-        label={t("inspector.mask")}
-        value={form.mask}
-        onChange={set("mask")}
-        mono
-        testId="mask"
-      />
-      <Field
-        label={t("inspector.gateway")}
-        value={form.gw}
-        onChange={set("gw")}
-        error={gwError}
-        placeholder="192.168.1.1"
-        mono
-        testId="gateway"
+        testId="dns"
       />
       <button type="submit" className="nl-button" data-variant="primary" disabled={!canApply}>
         {t("inspector.apply")}
@@ -439,13 +488,15 @@ function Tables({ device }: { device: Device }) {
             <table className="nl-table" data-testid="mac-table">
               <thead>
                 <tr>
+                  <th>VLAN</th>
                   <th>MAC</th>
                   <th>{t("inspector.port")}</th>
                 </tr>
               </thead>
               <tbody>
                 {tables.macTable.map((r) => (
-                  <tr key={r.mac}>
+                  <tr key={`${r.vlan}-${r.mac}`}>
+                    <td>{r.vlan}</td>
                     <td>{r.mac}</td>
                     <td>{r.port}</td>
                   </tr>
@@ -479,7 +530,7 @@ function Tables({ device }: { device: Device }) {
           )}
         </>
       )}
-      {device.kind === "router" ? (
+      {device.kind === "router" || device.kind === "switch-l3" ? (
         <>
           <h3 className="nl-inspector__h">{t("inspector.routingTable")}</h3>
           {tables.routes.length === 0 ? (
@@ -497,6 +548,29 @@ function Tables({ device }: { device: Device }) {
               </tbody>
             </table>
           )}
+        </>
+      ) : null}
+      {tables.leases.length > 0 ? (
+        <>
+          <h3 className="nl-inspector__h">{t("inspector.leases")}</h3>
+          <table className="nl-table" data-testid="lease-table">
+            <thead>
+              <tr>
+                <th>IP</th>
+                <th>MAC</th>
+                <th>{t("inspector.pool")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tables.leases.map((r) => (
+                <tr key={r.ip}>
+                  <td>{r.ip}</td>
+                  <td>{r.mac}</td>
+                  <td>{r.pool}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </>
       ) : null}
     </section>
@@ -533,7 +607,7 @@ function DevicePanel({ device }: { device: Device }) {
     <>
       <header className="nl-inspector__header">
         <span className="nl-inspector__glyph">
-          <Glyph kind={device.kind} />
+          <DeviceGlyph kind={device.kind} size={22} />
         </span>
         <div>
           <p className="nl-inspector__title">{device.name}</p>
@@ -567,6 +641,13 @@ function DevicePanel({ device }: { device: Device }) {
       {device.kind === "pc" || device.kind === "laptop" || device.kind === "server" ? (
         <HostIpForm device={device} />
       ) : null}
+      {device.kind === "server" ? (
+        <>
+          <DhcpPools device={device} />
+          <DnsRecords device={device} />
+          <HttpPages device={device} />
+        </>
+      ) : null}
       {device.kind === "router" ? (
         <>
           <section className="nl-inspector__section" aria-label={t("inspector.interfaces")}>
@@ -575,16 +656,23 @@ function DevicePanel({ device }: { device: Device }) {
               <RouterInterface key={p.id} device={device} portId={p.id} />
             ))}
           </section>
+          <Subinterfaces device={device} />
           <StaticRoutes device={device} />
+          <DhcpPools device={device} />
         </>
       ) : null}
-      {device.kind.startsWith("switch") ? <SwitchPorts device={device} /> : null}
+      {device.kind.startsWith("switch") ? (
+        <>
+          <SwitchPorts device={device} />
+          <SwitchVlans device={device} />
+          <SwitchL3 device={device} />
+          {device.kind === "switch-l3" ? <StaticRoutes device={device} /> : null}
+        </>
+      ) : null}
       <Tables device={device} />
     </>
   );
 }
-
-const CABLES: ("copper-straight" | "copper-cross")[] = ["copper-straight", "copper-cross"];
 
 function LinkPanel({ link }: { link: Link }) {
   const { t } = useTranslation();
@@ -592,7 +680,9 @@ function LinkPanel({ link }: { link: Link }) {
   const info = useSim((s) => s.links[link.id]);
   const a = devices[link.a.device];
   const b = devices[link.b.device];
-  const recommended = a && b ? cableFor(a.kind, b.kind) : null;
+  const media = a?.ports.find((p) => p.id === link.a.port)?.media ?? "copper";
+  const recommended = a && b ? cableForMedia(media, a.kind, b.kind) : null;
+  const cables = cablesForMedia(media);
   const state = info?.state ?? "down";
   return (
     <>
@@ -618,7 +708,7 @@ function LinkPanel({ link }: { link: Link }) {
             onChange={(e) => setCable(link.id, e.target.value as CableKind)}
             data-testid="cable-select"
           >
-            {CABLES.map((c) => (
+            {cables.map((c) => (
               <option key={c} value={c}>
                 {t(`cable.${c}`)}
                 {c === recommended ? ` (${t("inspector.recommended")})` : ""}

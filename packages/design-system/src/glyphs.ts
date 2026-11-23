@@ -2,7 +2,7 @@
  * Glifos de dispositivos como datos (trazados SVG en una rejilla de 24 px), para que la
  * interfaz (SVG) y el lienzo (texturas rasterizadas con Path2D) dibujen exactamente lo mismo.
  */
-export type GlyphName = "pc" | "switch" | "router";
+export type GlyphName = "pc" | "laptop" | "server" | "switch" | "mlswitch" | "router";
 
 export const GLYPHS: Record<GlyphName, readonly string[]> = {
   router: [
@@ -14,6 +14,17 @@ export const GLYPHS: Record<GlyphName, readonly string[]> = {
     "M4.5 7h15a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z",
     "M6 12h12M15.5 10l2.5 2-2.5 2M8.5 10 6 12l2.5 2",
   ],
+  mlswitch: [
+    "M4.5 7h15a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z",
+    "M6 10.5h9M13 8.5l2 2-2 2M18 13.5H9M11 11.5l-2 2 2 2",
+    "M12 3.5v3.5M10.5 5h3",
+  ],
+  laptop: ["M5.5 5h13a1 1 0 0 1 1 1v8.5h-15V6a1 1 0 0 1 1-1z", "M2.5 17.5h19l-1.5 1.5H4z"],
+  server: [
+    "M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z",
+    "M8 7h8M8 11h8M8 15h3",
+    "M15.5 17.5h.01",
+  ],
   pc: [
     "M4.5 4h11a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-11a1.5 1.5 0 0 1-1.5-1.5v-7a1.5 1.5 0 0 1 1.5-1.5z",
     "M7 18h6M10 14v4",
@@ -24,6 +35,9 @@ export const GLYPHS: Record<GlyphName, readonly string[]> = {
 /** Glifo para un tipo de dispositivo del documento. */
 export function glyphFor(kind: string): GlyphName {
   if (kind === "router" || kind === "firewall") return "router";
+  if (kind === "switch-l3") return "mlswitch";
   if (kind.startsWith("switch") || kind === "ap") return "switch";
+  if (kind === "laptop") return "laptop";
+  if (kind === "server") return "server";
   return "pc";
 }
