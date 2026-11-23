@@ -1,0 +1,45 @@
+{
+  "app": {
+    "name": "Netloom",
+    "tagline": "Visual network simulator"
+  },
+  "topbar": {
+    "theme": "Theme",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "language": "Language",
+    "diagnostics": "Test error recovery"
+  },
+  "canvas": {
+    "label": "Topology canvas. Scroll to zoom, drag to pan, arrow keys to move.",
+    "emptyTitle": "Your topology will appear here",
+    "emptyHint": "Scroll to zoom · Drag to pan · {{shortcut}} to reset the view",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "resetView": "Reset view",
+    "zoomLevel": "Zoom level: {{percent}}%"
+  },
+  "status": {
+    "renderer": "Renderer: {{name}}",
+    "rendererPending": "Renderer: starting…",
+    "fps": "{{fps}} FPS",
+    "engineStarting": "Engine: starting…",
+    "engineReady": "Engine v{{version}} · format v{{schema}}",
+    "engineFailed": "Engine unavailable"
+  },
+  "errors": {
+    "regionTitle": "Something went wrong in {{region}}",
+    "regionBody": "The rest of the app is still working. The error was logged with code {{id}}.",
+    "retry": "Try again",
+    "toastTitle": "An error occurred",
+    "dismiss": "Dismiss notification",
+    "testError": "Test error triggered from the diagnostics button",
+    "engineMissing": "The compiled engine was not found. Run “pnpm build:wasm” and reopen the app.",
+    "engineTimeout": "The engine did not respond in time.",
+    "regions": {
+      "canvas": "the canvas",
+      "app": "the app"
+    }
+  }
+}

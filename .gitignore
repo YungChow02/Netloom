@@ -1,0 +1,16 @@
+node_modules/
+dist/
+target/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+*.log
+.DS_Store
+Thumbs.db
+
+# Artefactos generados por scripts/build-wasm.mjs
+apps/desktop/src/engine/wasm-pkg/
+
+# Tauri
+apps/desktop/src-tauri/gen/schemas/

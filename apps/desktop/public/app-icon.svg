@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img">
+  <title>Netloom</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f6bff"/>
+      <stop offset="1" stop-color="#7a3cff"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <g stroke="#ffffff" stroke-width="44" stroke-linecap="round" fill="none" opacity="0.9">
+    <path d="M300 340 L512 512 L724 340"/>
+    <path d="M512 512 L512 724"/>
+    <path d="M300 340 L300 640"/>
+    <path d="M724 340 L724 640"/>
+  </g>
+  <g fill="#ffffff">
+    <circle cx="300" cy="340" r="64"/>
+    <circle cx="724" cy="340" r="64"/>
+    <circle cx="512" cy="512" r="80"/>
+    <circle cx="512" cy="724" r="64"/>
+    <circle cx="300" cy="640" r="48"/>
+    <circle cx="724" cy="640" r="48"/>
+  </g>
+</svg>

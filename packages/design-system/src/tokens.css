@@ -1,0 +1,153 @@
+/*
+ * Tokens CSS de Netloom. Los valores deben coincidir con src/tokens.ts
+ * (lo comprueba tokens.test.ts).
+ *
+ * Tema: <html data-theme="light|dark">. Sin atributo, se sigue al sistema operativo.
+ */
+
+:root {
+  --nl-space-1: 4px;
+  --nl-space-2: 8px;
+  --nl-space-3: 12px;
+  --nl-space-4: 16px;
+  --nl-space-5: 20px;
+  --nl-space-6: 24px;
+  --nl-space-8: 32px;
+  --nl-space-10: 40px;
+  --nl-space-12: 48px;
+
+  --nl-radius-sm: 4px;
+  --nl-radius-md: 8px;
+  --nl-radius-lg: 12px;
+  --nl-radius-xl: 16px;
+  --nl-radius-full: 9999px;
+
+  --nl-font-sans: "Inter Variable", "Segoe UI Variable", system-ui, sans-serif;
+  --nl-font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", monospace;
+  --nl-text-xs: 0.75rem;
+  --nl-text-sm: 0.8125rem;
+  --nl-text-md: 0.875rem;
+  --nl-text-lg: 1rem;
+  --nl-text-xl: 1.25rem;
+  --nl-text-2xl: 1.5rem;
+
+  --nl-duration-instant: 100ms;
+  --nl-duration-fast: 150ms;
+  --nl-duration-base: 200ms;
+  --nl-duration-slow: 250ms;
+  --nl-duration-slower: 300ms;
+  --nl-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --nl-ease-emphasized: cubic-bezier(0.3, 0, 0, 1);
+  --nl-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --nl-shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.08);
+  --nl-shadow-md: 0 4px 8px -2px rgb(16 24 40 / 0.08), 0 2px 4px -2px rgb(16 24 40 / 0.06);
+  --nl-shadow-lg: 0 16px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
+
+  --nl-topbar-height: 48px;
+  --nl-statusbar-height: 28px;
+}
+
+/* ---- Tema claro (por defecto) ---- */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --nl-bg: #f4f6f8;
+  --nl-surface: #ffffff;
+  --nl-surface-raised: #ffffff;
+  --nl-surface-sunken: #e9edf1;
+  --nl-surface-glass: rgba(255, 255, 255, 0.78);
+  --nl-border: #d6dce3;
+  --nl-border-strong: #b5bfca;
+  --nl-text: #12171d;
+  --nl-text-muted: #465260;
+  --nl-text-subtle: #5f6c7b;
+  --nl-text-on-accent: #ffffff;
+  --nl-accent: #4458d6;
+  --nl-accent-hover: #3443a8;
+  --nl-accent-soft: #e8ecff;
+  --nl-accent-text: #4458d6;
+  --nl-focus-ring: #5a72f5;
+  --nl-danger: #c22f35;
+  --nl-danger-soft: #fdecec;
+  --nl-success: #16865a;
+  --nl-warning: #b9770c;
+  --nl-link-up: #16865a;
+  --nl-link-down: #e5484d;
+  --nl-link-negotiating: #b9770c;
+  --nl-canvas-bg: #fafbfc;
+  --nl-canvas-grid: #b5bfca;
+}
+
+/* ---- Tema oscuro ---- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --nl-bg: #0b0f13;
+    --nl-surface: #12171d;
+    --nl-surface-raised: #181f27;
+    --nl-surface-sunken: #0b0f13;
+    --nl-surface-glass: rgba(24, 31, 39, 0.78);
+    --nl-border: #1f2730;
+    --nl-border-strong: #323c48;
+    --nl-text: #f4f6f8;
+    --nl-text-muted: #b5bfca;
+    --nl-text-subtle: #8794a3;
+    --nl-text-on-accent: #ffffff;
+    --nl-accent: #4458d6;
+    --nl-accent-hover: #3443a8;
+    --nl-accent-soft: #1d2550;
+    --nl-accent-text: #9db0ff;
+    --nl-focus-ring: #9db0ff;
+    --nl-danger: #ff7a7a;
+    --nl-danger-soft: #3a1618;
+    --nl-success: #3ccf8e;
+    --nl-warning: #ffc65c;
+    --nl-link-up: #3ccf8e;
+    --nl-link-down: #ff7a7a;
+    --nl-link-negotiating: #ffc65c;
+    --nl-canvas-bg: #12171d;
+    --nl-canvas-grid: #323c48;
+    --nl-shadow-lg: 0 16px 32px -8px rgb(0 0 0 / 0.5), 0 4px 8px -4px rgb(0 0 0 / 0.4);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --nl-bg: #0b0f13;
+  --nl-surface: #12171d;
+  --nl-surface-raised: #181f27;
+  --nl-surface-sunken: #0b0f13;
+  --nl-surface-glass: rgba(24, 31, 39, 0.78);
+  --nl-border: #1f2730;
+  --nl-border-strong: #323c48;
+  --nl-text: #f4f6f8;
+  --nl-text-muted: #b5bfca;
+  --nl-text-subtle: #8794a3;
+  --nl-text-on-accent: #ffffff;
+  --nl-accent: #4458d6;
+  --nl-accent-hover: #3443a8;
+  --nl-accent-soft: #1d2550;
+  --nl-accent-text: #9db0ff;
+  --nl-focus-ring: #9db0ff;
+  --nl-danger: #ff7a7a;
+  --nl-danger-soft: #3a1618;
+  --nl-success: #3ccf8e;
+  --nl-warning: #ffc65c;
+  --nl-link-up: #3ccf8e;
+  --nl-link-down: #ff7a7a;
+  --nl-link-negotiating: #ffc65c;
+  --nl-canvas-bg: #12171d;
+  --nl-canvas-grid: #323c48;
+  --nl-shadow-lg: 0 16px 32px -8px rgb(0 0 0 / 0.5), 0 4px 8px -4px rgb(0 0 0 / 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --nl-duration-instant: 0ms;
+    --nl-duration-fast: 0ms;
+    --nl-duration-base: 0ms;
+    --nl-duration-slow: 0ms;
+    --nl-duration-slower: 0ms;
+  }
+}

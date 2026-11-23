@@ -1,0 +1,259 @@
+//! Tipos del documento, versión 1 del formato.
+//!
+//! Los mapas usan `BTreeMap` para que la serialización y la iteración sean deterministas.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::migrate::{CURRENT_SCHEMA_VERSION, FORMAT_ID};
+
+/// Identificador de dispositivo (ULID en texto).
+pub type DeviceId = String;
+/// Identificador de puerto, único dentro de su dispositivo.
+pub type PortId = String;
+/// Identificador de enlace (ULID en texto).
+pub type LinkId = String;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectFile {
+    pub format: String,
+    pub schema_version: u32,
+    pub app_version: String,
+    pub meta: ProjectMeta,
+    pub sim: SimSettings,
+    pub devices: BTreeMap<DeviceId, Device>,
+    pub links: BTreeMap<LinkId, Link>,
+    pub annotations: BTreeMap<String, Annotation>,
+    pub groups: BTreeMap<String, Group>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectMeta {
+    pub id: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub locale: Locale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum Locale {
+    Es,
+    En,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SimSettings {
+    /// Semilla del generador pseudoaleatorio del motor.
+    pub seed: String,
+    /// Multiplicador del reloj virtual en modo tiempo real.
+    pub speed: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum DeviceKind {
+    Pc,
+    Laptop,
+    Server,
+    SwitchL2,
+    SwitchL3,
+    Router,
+    Ap,
+    Firewall,
+    Cloud,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Device {
+    pub id: DeviceId,
+    pub kind: DeviceKind,
+    /// Modelo propio de Netloom (por ejemplo, "R-2P").
+    pub model: String,
+    pub name: String,
+    pub position: Point,
+    pub ports: Vec<Port>,
+    pub config: DeviceConfig,
+    pub powered: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum PortMedia {
+    Copper,
+    Fiber,
+    Serial,
+    Wireless,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Port {
+    pub id: PortId,
+    /// Nombre visible, por ejemplo "g0/0" o "eth0".
+    pub name: String,
+    pub media: PortMedia,
+    /// MAC en formato `aa:bb:cc:dd:ee:ff`.
+    pub mac: String,
+    pub speed_mbps: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Endpoint {
+    pub device: DeviceId,
+    pub port: PortId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum CableKind {
+    CopperStraight,
+    CopperCross,
+    Fiber,
+    SerialDceDte,
+    Wireless,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Link {
+    pub id: LinkId,
+    pub a: Endpoint,
+    pub b: Endpoint,
+    pub cable: CableKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeviceConfig {
+    pub hostname: String,
+    pub interfaces: BTreeMap<PortId, InterfaceConfig>,
+    pub static_routes: Vec<StaticRoute>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub default_gateway: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InterfaceConfig {
+    pub shutdown: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ipv4: Option<Ipv4Config>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "mode"
+)]
+pub enum Ipv4Config {
+    Static { address: String, prefix_length: u8 },
+    Dhcp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StaticRoute {
+    /// Prefijo en notación CIDR, por ejemplo "10.0.0.0/8".
+    pub prefix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub next_hop: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub exit_port: Option<PortId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub distance: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Annotation {
+    pub id: String,
+    pub text: String,
+    pub position: Point,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    pub members: Vec<DeviceId>,
+}
+
+/// Datos para crear un proyecto vacío.
+#[derive(Debug, Clone)]
+pub struct NewProject {
+    pub id: String,
+    pub title: String,
+    pub now_iso: String,
+    pub locale: Locale,
+    pub seed: String,
+    pub app_version: String,
+}
+
+impl ProjectFile {
+    /// Crea un documento vacío en la versión actual del formato.
+    pub fn new_empty(p: &NewProject) -> Self {
+        Self {
+            format: FORMAT_ID.to_owned(),
+            schema_version: CURRENT_SCHEMA_VERSION,
+            app_version: p.app_version.clone(),
+            meta: ProjectMeta {
+                id: p.id.clone(),
+                title: p.title.clone(),
+                created_at: p.now_iso.clone(),
+                updated_at: p.now_iso.clone(),
+                locale: p.locale,
+            },
+            sim: SimSettings {
+                seed: p.seed.clone(),
+                speed: 1.0,
+            },
+            devices: BTreeMap::new(),
+            links: BTreeMap::new(),
+            annotations: BTreeMap::new(),
+            groups: BTreeMap::new(),
+        }
+    }
+}

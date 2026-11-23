@@ -1,0 +1,19 @@
+// Generado por scripts/gen-types.mjs a partir de crates/netsim-schema. No editar a mano.
+export type { Annotation } from "./generated/Annotation";
+export type { CableKind } from "./generated/CableKind";
+export type { Device } from "./generated/Device";
+export type { DeviceConfig } from "./generated/DeviceConfig";
+export type { DeviceKind } from "./generated/DeviceKind";
+export type { Endpoint } from "./generated/Endpoint";
+export type { Group } from "./generated/Group";
+export type { InterfaceConfig } from "./generated/InterfaceConfig";
+export type { Ipv4Config } from "./generated/Ipv4Config";
+export type { Link } from "./generated/Link";
+export type { Locale } from "./generated/Locale";
+export type { Point } from "./generated/Point";
+export type { Port } from "./generated/Port";
+export type { PortMedia } from "./generated/PortMedia";
+export type { ProjectFile } from "./generated/ProjectFile";
+export type { ProjectMeta } from "./generated/ProjectMeta";
+export type { SimSettings } from "./generated/SimSettings";
+export type { StaticRoute } from "./generated/StaticRoute";

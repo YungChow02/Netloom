@@ -1,0 +1,61 @@
+.nl-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--nl-canvas-bg);
+}
+
+.nl-canvas__host {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+.nl-canvas__host[data-dragging="true"] {
+  cursor: grabbing;
+}
+.nl-canvas__host:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--nl-focus-ring);
+}
+
+.nl-canvas__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--nl-space-2);
+  pointer-events: none;
+  text-align: center;
+  color: var(--nl-text-muted);
+}
+
+.nl-canvas__glyphs {
+  display: flex;
+  align-items: center;
+  gap: var(--nl-space-2);
+  margin-bottom: var(--nl-space-2);
+  color: var(--nl-text-subtle);
+}
+
+.nl-canvas__wire {
+  width: 28px;
+  height: 2px;
+  border-radius: var(--nl-radius-full);
+  background: var(--nl-link-up);
+  opacity: 0.8;
+}
+
+.nl-canvas__empty-title {
+  margin: 0;
+  color: var(--nl-text);
+  font-size: var(--nl-text-lg);
+  font-weight: 600;
+}
+
+.nl-canvas__empty-hint {
+  margin: 0;
+  font-size: var(--nl-text-sm);
+}

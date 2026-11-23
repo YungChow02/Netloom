@@ -1,0 +1,45 @@
+{
+  "app": {
+    "name": "Netloom",
+    "tagline": "Simulador visual de redes"
+  },
+  "topbar": {
+    "theme": "Tema",
+    "themeSystem": "Sistema",
+    "themeLight": "Claro",
+    "themeDark": "Oscuro",
+    "language": "Idioma",
+    "diagnostics": "Probar la recuperación ante errores"
+  },
+  "canvas": {
+    "label": "Lienzo de topología. Rueda para hacer zoom, arrastra para desplazarte, flechas para moverte.",
+    "emptyTitle": "Tu topología aparecerá aquí",
+    "emptyHint": "Rueda para hacer zoom · Arrastra para desplazarte · {{shortcut}} para restablecer la vista",
+    "zoomIn": "Acercar",
+    "zoomOut": "Alejar",
+    "resetView": "Restablecer vista",
+    "zoomLevel": "Nivel de zoom: {{percent}} %"
+  },
+  "status": {
+    "renderer": "Render: {{name}}",
+    "rendererPending": "Render: iniciando…",
+    "fps": "{{fps}} FPS",
+    "engineStarting": "Motor: iniciando…",
+    "engineReady": "Motor v{{version}} · formato v{{schema}}",
+    "engineFailed": "Motor no disponible"
+  },
+  "errors": {
+    "regionTitle": "Algo falló en {{region}}",
+    "regionBody": "El resto de la aplicación sigue funcionando. El error quedó registrado con el código {{id}}.",
+    "retry": "Reintentar",
+    "toastTitle": "Se produjo un error",
+    "dismiss": "Cerrar aviso",
+    "testError": "Error de prueba provocado desde el botón de diagnóstico",
+    "engineMissing": "No se encontró el motor compilado. Ejecuta «pnpm build:wasm» y vuelve a abrir la aplicación.",
+    "engineTimeout": "El motor no respondió a tiempo.",
+    "regions": {
+      "canvas": "el lienzo",
+      "app": "la aplicación"
+    }
+  }
+}

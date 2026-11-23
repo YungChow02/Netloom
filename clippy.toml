@@ -1,0 +1,3 @@
+# En las pruebas, `expect`/`unwrap` documentan la precondición y fallan con un mensaje claro.
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true

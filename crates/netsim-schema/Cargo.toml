@@ -1,0 +1,24 @@
+[package]
+name = "netsim-schema"
+description = "Formato de archivo versionado de Netloom: tipos, migraciones y validación."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Genera los tipos TypeScript (ts-rs) al ejecutar `cargo test --features ts`.
+ts = ["dep:ts-rs"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ts-rs = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

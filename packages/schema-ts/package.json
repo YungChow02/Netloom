@@ -1,0 +1,16 @@
+{
+  "name": "@netloom/schema-ts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tipos TypeScript del formato de archivo, generados desde crates/netsim-schema.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}
