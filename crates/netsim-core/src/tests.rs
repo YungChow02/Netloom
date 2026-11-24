@@ -757,7 +757,8 @@ fn seeking_back_and_forward_reproduces_the_timeline() {
     e.begin_recording();
     input(&mut e, "pc1", "ping -n 2 10.0.0.20");
     let mut steps = 0;
-    while e.step() {
+    // Los saludos del árbol no acaban nunca: se avanza un tiempo acotado.
+    while e.now() < SimTime::from_secs(6) && e.step() {
         steps += 1;
         if steps == 30 {
             // Un comando a mitad de la grabación también debe re-aplicarse.
@@ -773,11 +774,12 @@ fn seeking_back_and_forward_reproduces_the_timeline() {
         })
         .collect();
     assert!(original.len() > 20);
+    let end = e.processed();
 
     assert_eq!(e.seek(10), 10);
     let outs = e.drain();
     assert!(matches!(outs.last(), Some(Out::Sync { processed: 10, .. })));
-    while e.step() {}
+    while e.processed() < end && e.step() {}
     let replayed: Vec<_> = e
         .drain()
         .into_iter()
@@ -797,6 +799,8 @@ fn seeking_back_and_forward_reproduces_the_timeline() {
 #[test]
 fn simulation_step_shows_packets_in_flight() {
     let mut e = engine(&lan());
+    // Deja pasar el arranque del árbol de expansión.
+    e.advance(SimTime::from_millis(10));
     e.drain();
     input(&mut e, "pc1", "ping -n 1 192.168.1.20");
     assert!(!e.has_inflight());

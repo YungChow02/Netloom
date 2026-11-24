@@ -24,6 +24,7 @@ impl ValidationIssue {
 }
 
 /// Devuelve todos los problemas, en orden determinista. Lista vacía = documento válido.
+#[allow(clippy::too_many_lines)]
 pub fn validate(p: &ProjectFile) -> Vec<ValidationIssue> {
     let mut issues = Vec::new();
 
@@ -77,6 +78,7 @@ pub fn validate(p: &ProjectFile) -> Vec<ValidationIssue> {
         if let Some(bad) = vlans.into_iter().find(|v| !(1..=4094).contains(v)) {
             issues.push(ValidationIssue::new("bad-vlan", format!("{key}:{bad}")));
         }
+        validate_phase3(key, &d.config, &mut issues);
     }
 
     // Un puerto solo puede tener un cable.
@@ -131,6 +133,42 @@ pub fn validate(p: &ProjectFile) -> Vec<ValidationIssue> {
     }
 
     issues
+}
+
+/// Árbol de expansión, ACL y NAT.
+fn validate_phase3(key: &str, c: &crate::DeviceConfig, issues: &mut Vec<ValidationIssue>) {
+    if c.stp.priority > 61_440 || !c.stp.priority.is_multiple_of(4096) {
+        issues.push(ValidationIssue::new(
+            "bad-stp-priority",
+            format!("{key}:{}", c.stp.priority),
+        ));
+    }
+    let mut names = BTreeSet::new();
+    for a in &c.acls {
+        if !names.insert(a.name.as_str()) {
+            issues.push(ValidationIssue::new(
+                "duplicate-acl",
+                format!("{key}:{}", a.name),
+            ));
+        }
+    }
+    let pools: BTreeSet<&str> = c.nat.pools.iter().map(|p| p.name.as_str()).collect();
+    for d in &c.nat.dynamics {
+        if let Some(p) = &d.pool
+            && !pools.contains(p.as_str())
+        {
+            issues.push(ValidationIssue::new(
+                "nat-unknown-pool",
+                format!("{key}:{p}"),
+            ));
+        }
+    }
+    if c.ospf
+        .as_ref()
+        .is_some_and(|o| o.networks.iter().any(|n| n.area != 0))
+    {
+        issues.push(ValidationIssue::new("ospf-area", key.to_owned()));
+    }
 }
 
 #[cfg(test)]
@@ -242,6 +280,7 @@ mod tests {
             shutdown: false,
             ipv4: None,
             helper_address: None,
+            ..Default::default()
         });
         a.config.vlans.push(VlanConfig {
             id: 5000,
@@ -304,5 +343,57 @@ mod tests {
             }
             prop_assert_eq!(to_json_pretty(&p).expect("a"), to_json_pretty(&p.clone()).expect("b"));
         }
+    }
+
+    #[test]
+    fn phase3_settings_are_checked() {
+        let mut p = project();
+        let mut d = device("r", &["g0/0"]);
+        d.config.stp.priority = 1000;
+        let entry = AclEntry {
+            action: AclAction::Permit,
+            protocol: AclProtocol::Ip,
+            source: AclAddress {
+                address: "0.0.0.0".into(),
+                wildcard: "255.255.255.255".into(),
+            },
+            source_port: None,
+            destination: None,
+            destination_port: None,
+            icmp_type: None,
+        };
+        let acl = Acl {
+            name: "10".into(),
+            kind: AclKind::Standard,
+            entries: vec![entry],
+        };
+        d.config.acls = vec![acl.clone(), acl];
+        d.config.nat.dynamics.push(NatDynamic {
+            acl: "10".into(),
+            pool: Some("NADA".into()),
+            interface: None,
+            overload: true,
+        });
+        d.config.ospf = Some(OspfConfig {
+            process_id: 1,
+            router_id: None,
+            networks: vec![OspfNetwork {
+                address: "10.0.0.0".into(),
+                wildcard: "0.0.0.255".into(),
+                area: 1,
+            }],
+            passive_interfaces: Vec::new(),
+        });
+        p.devices.insert("r".into(), d);
+        let codes: Vec<&str> = validate(&p).iter().map(|i| i.code).collect();
+        assert_eq!(
+            codes,
+            [
+                "bad-stp-priority",
+                "duplicate-acl",
+                "nat-unknown-pool",
+                "ospf-area"
+            ]
+        );
     }
 }

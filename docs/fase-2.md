@@ -66,7 +66,7 @@
 - **Trunks:**
   - Se configuran a mano (sin negociación automática).
   - Una VLAN nativa distinta en los dos extremos no se avisa.
-- **Sin STP** (Fase 3): el editor sigue impidiendo bucles de capa 2, también entre trunks.
+- **Sin STP** en esta fase. Llegó en la [Fase 3](fase-3.md), que también quitó el bloqueo de bucles del editor.
 - **Serie:**
   - Las interfaces serie no tienen `clock rate` ni encapsulación configurable.
   - El cable DCE-DTE funciona en ambos sentidos.

@@ -1,6 +1,6 @@
 {
   "format": "netloom-topology",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "appVersion": "0.2.0",
   "meta": {
     "id": "p-campus",
@@ -50,7 +50,17 @@
         "dhcpPools": [],
         "dhcpExcluded": [],
         "dnsRecords": [],
-        "httpPages": []
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
       },
       "powered": true
     },
@@ -90,7 +100,17 @@
         "dhcpPools": [],
         "dhcpExcluded": [],
         "dnsRecords": [],
-        "httpPages": []
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
       },
       "powered": true
     },
@@ -159,6 +179,16 @@
             "content": "Estado\nTodo funciona."
           }
         ],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        },
         "defaultGateway": "192.168.20.1",
         "dnsServer": "192.168.20.10"
       },
@@ -417,7 +447,17 @@
         "dhcpPools": [],
         "dhcpExcluded": [],
         "dnsRecords": [],
-        "httpPages": []
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
       },
       "powered": true
     },
@@ -667,7 +707,17 @@
         "dhcpPools": [],
         "dhcpExcluded": [],
         "dnsRecords": [],
-        "httpPages": []
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
       },
       "powered": true
     }

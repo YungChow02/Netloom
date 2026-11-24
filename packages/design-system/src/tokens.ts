@@ -171,7 +171,16 @@ export const themes: Record<ThemeName, Record<SemanticName, string>> = {
 };
 
 /** Colores por protocolo (sobres del lienzo, insignias de la línea de tiempo). */
-export type ProtocolName = "arp" | "icmp" | "dhcp" | "dns" | "tcp" | "http";
+export type ProtocolName =
+  | "arp"
+  | "icmp"
+  | "dhcp"
+  | "dns"
+  | "tcp"
+  | "http"
+  | "stp"
+  | "rip"
+  | "ospf";
 
 export const protocolColors: Record<ThemeName, Record<ProtocolName, string>> = {
   light: {
@@ -181,6 +190,9 @@ export const protocolColors: Record<ThemeName, Record<ProtocolName, string>> = {
     dns: "#7a35c4",
     tcp: palette.neutral[500],
     http: "#b23a0b",
+    stp: "#0e6f7a",
+    rip: "#a3276b",
+    ospf: "#4a6a00",
   },
   dark: {
     arp: palette.amber[400],
@@ -189,6 +201,9 @@ export const protocolColors: Record<ThemeName, Record<ProtocolName, string>> = {
     dns: "#c9a2ff",
     tcp: palette.neutral[300],
     http: "#ff9b6a",
+    stp: "#5fd4e0",
+    rip: "#ff8fc8",
+    ospf: "#b5e061",
   },
 };
 

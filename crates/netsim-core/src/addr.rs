@@ -18,6 +18,17 @@ impl MacAddr {
         self == Self::BROADCAST
     }
 
+    /// Bit de grupo: difusión y multidifusión.
+    pub fn is_multicast(self) -> bool {
+        self.0[0] & 1 == 1
+    }
+
+    /// MAC de multidifusión IPv4 (01:00:5e + 23 bits bajos de la IP).
+    pub fn for_multicast(ip: std::net::Ipv4Addr) -> Self {
+        let o = ip.octets();
+        Self([0x01, 0x00, 0x5e, o[1] & 0x7f, o[2], o[3]])
+    }
+
     /// Acepta `aa:bb:cc:dd:ee:ff`, `aa-bb-cc-dd-ee-ff` y `aabb.ccdd.eeff`.
     pub fn parse(s: &str) -> Option<Self> {
         let hex: String = s.chars().filter(char::is_ascii_hexdigit).collect();

@@ -2,7 +2,7 @@
 
 Simulador visual de redes de escritorio: arrastra dispositivos, conéctalos, configúralos y observa cómo viajan los paquetes.
 
-> **Estado: Fase 2 (servicios y VLAN).** PC, portátil, servidor, switch, switch L3 y router; cables de cobre, fibra y serie; Ethernet, 802.1Q, ARP, IPv4, ICMP, UDP, TCP, DHCP (con relay), DNS y HTTP; VLAN, trunks, router-on-a-stick y SVI; navegador simulado; consola CLI y símbolo del sistema; modo simulación con sobres animados, línea de tiempo e inspector por capas; guardar, abrir, autoguardado y deshacer/rehacer. Detalle y limitaciones en [docs/fase-2.md](docs/fase-2.md) y [docs/fase-1.md](docs/fase-1.md); plan completo en [docs/00-arquitectura.md](docs/00-arquitectura.md).
+> **Estado: Fase 3 (enrutamiento dinámico y seguridad básica).** STP y RSTP, RIPv2, OSPF de área única, ACL estándar y extendidas, y NAT estático, dinámico y PAT, sobre lo de la Fase 2: PC, portátil, servidor, switch, switch L3 y router; cables de cobre, fibra y serie; Ethernet, 802.1Q, ARP, IPv4, ICMP, UDP, TCP, DHCP (con relay), DNS y HTTP; VLAN, trunks, router-on-a-stick y SVI; navegador simulado; consola CLI y símbolo del sistema; modo simulación con sobres animados, línea de tiempo e inspector por capas; guardar, abrir, autoguardado y deshacer/rehacer. Detalle y limitaciones en [docs/fase-3.md](docs/fase-3.md), [docs/fase-2.md](docs/fase-2.md) y [docs/fase-1.md](docs/fase-1.md); plan completo en [docs/00-arquitectura.md](docs/00-arquitectura.md).
 
 ## Primeros pasos en la app
 
@@ -13,6 +13,8 @@ Simulador visual de redes de escritorio: arrastra dispositivos, conéctalos, con
 5. Cambia a **Simulación** (arriba), repite el ping y pulsa ▶ para ver los paquetes viajar. Haz clic en un evento para ver el paquete por capas.
 
 Para ver DHCP, DNS y web entre VLAN, abre [`examples/fase2-campus.nlt`](examples/fase2-campus.nlt), espera a que PC1 tenga dirección y abre `http://web.lab` en la pestaña **Navegador**.
+
+Para la Fase 3 hay tres ejemplos: [`examples/fase3-stp.nlt`](examples/fase3-stp.nlt) (árbol de expansión), [`examples/fase3-ospf.nlt`](examples/fase3-ospf.nlt) (OSPF) y [`examples/fase3-acl-nat.nlt`](examples/fase3-acl-nat.nlt) (ACL y NAT). Corta un cable en modo **Simulación** para ver la reconvergencia en la línea de tiempo.
 
 ### Atajos
 
@@ -35,6 +37,8 @@ Modos usuario (`R1>`), privilegiado (`R1#`), configuración (`R1(config)#`), int
 `enable` · `disable` · `configure terminal` · `hostname <nombre>` · `interface <iface>` · `ip address <ip> <máscara>` · `[no] shutdown` · `description <texto>` · `ip route <red> <máscara> <siguiente-salto|iface>` · `no ip route …` · `ping <ip>` · `show ip interface brief` · `show ip route` · `show arp` · `show mac address-table` · `show running-config` · `do <comando>` · `end` · `exit`
 
 Fase 2: `interface g0/0.10` · `encapsulation dot1q <vlan>` · `interface vlan <id>` · `ip helper-address <ip>` · `ip routing` · `ip default-gateway <ip>` · `vlan <id>` · `name <texto>` · `no vlan <id>` · `switchport mode access|trunk` · `switchport access vlan <id>` · `switchport trunk native vlan <id>` · `switchport trunk allowed vlan <lista>` · `ip dhcp pool <nombre>` · `network <red> <máscara>` · `default-router <ip>` · `dns-server <ip>` · `ip dhcp excluded-address <ip> [<ip>]` · `show vlan brief` · `show interfaces trunk` · `show ip dhcp binding`
+
+Fase 3: `spanning-tree mode stp|rapid-pvst` · `spanning-tree vlan 1 priority <n>` · `spanning-tree portfast` · `router rip` · `router ospf <proceso>` · `network <red> [<comodín> area 0]` · `passive-interface <iface>` · `router-id <ip>` · `ip ospf cost <n>` · `access-list <n> permit|deny …` · `ip access-list standard|extended <nombre>` · `ip access-group <acl> in|out` · `ip nat inside|outside` · `ip nat pool …` · `ip nat inside source list|static …` · `show spanning-tree` · `show ip protocols` · `show ip ospf neighbor` · `show access-lists` · `show ip nat translations`
 
 En los PC, portátiles y servidores: `ipconfig` · `ipconfig /renew` · `ipconfig /release` · `ping <ip|nombre> [-n N]` · `nslookup <nombre>` · `arp -a` · `arp -d` · `help` · `cls`.
 

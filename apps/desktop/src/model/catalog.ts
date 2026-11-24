@@ -140,6 +140,9 @@ function defaultConfig(kind: PlaceableKind, hostname: string, ports: PortSpec[])
       kind === "server"
         ? [{ path: "/", content: `${hostname}\nPágina de ejemplo servida por ${hostname}.` }]
         : [],
+    stp: { mode: "rstp", priority: 32768 },
+    acls: [],
+    nat: { statics: [], pools: [], dynamics: [] },
   };
 }
 
@@ -233,7 +236,7 @@ export function newProject(locale: "es" | "en", title: string, appVersion: strin
   globalThis.crypto.getRandomValues(seed);
   return {
     format: "netloom-topology",
-    schemaVersion: 2,
+    schemaVersion: 3,
     appVersion,
     meta: { id: newId("p"), title, createdAt: now, updatedAt: now, locale },
     sim: { seed: Array.from(seed, (v) => v.toString(16)).join(""), speed: 1 },
@@ -258,5 +261,8 @@ export function emptyConfig(hostname: string): DeviceConfig {
     dhcpExcluded: [],
     dnsRecords: [],
     httpPages: [],
+    stp: { mode: "rstp", priority: 32768 },
+    acls: [],
+    nat: { statics: [], pools: [], dynamics: [] },
   };
 }

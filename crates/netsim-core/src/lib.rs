@@ -7,17 +7,22 @@
 //!   `(tiempo, prioridad, secuencia)`.
 //! - Las colecciones con iteración observable son ordenadas (`BTreeMap`).
 
+mod acl;
 pub mod addr;
 pub mod api;
 mod cli;
+mod cli_ext;
 mod core;
 mod device;
 mod engine;
+mod nat;
 pub mod packet;
 mod pcshell;
 mod rng;
+mod routing;
 mod sched;
 mod services;
+mod stp;
 mod time;
 
 pub use api::{Command, Completion, DeviceTables, Out};
@@ -40,3 +45,6 @@ mod tests;
 
 #[cfg(test)]
 mod tests_phase2;
+
+#[cfg(test)]
+mod tests_phase3;

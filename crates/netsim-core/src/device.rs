@@ -118,6 +118,9 @@ pub struct L3If {
     pub helper: Option<Ipv4Addr>,
     /// Enlace punto a punto (serial): no hay ARP.
     pub p2p: bool,
+    pub acl_in: Option<String>,
+    pub acl_out: Option<String>,
+    pub nat: Option<netsim_schema::NatSide>,
 }
 
 #[derive(Clone, Debug)]
@@ -271,6 +274,15 @@ pub struct DeviceRt {
     pub next_ip_id: u16,
     pub next_ident: u16,
     pub next_port: u16,
+    /// Árbol de expansión (solo switches).
+    pub stp: Option<crate::stp::StpBridge>,
+    pub rip: Option<crate::routing::RipRt>,
+    pub ospf: Option<crate::routing::OspfRt>,
+    /// Rutas aprendidas por RIP y OSPF.
+    pub dyn_routes: Vec<crate::routing::DynRoute>,
+    /// Listas de acceso por nombre.
+    pub acls: BTreeMap<String, crate::acl::AclRt>,
+    pub nat: Option<crate::nat::NatRt>,
 }
 
 fn iface_addr(cfg: Option<&Ipv4Config>) -> Option<IfaceAddr> {
@@ -348,6 +360,9 @@ impl DeviceRt {
                             .and_then(|c| c.helper_address.as_deref())
                             .and_then(parse_ipv4),
                         p2p: p.media == PortMedia::Serial,
+                        acl_in: c.and_then(|c| c.acl_in.clone()),
+                        acl_out: c.and_then(|c| c.acl_out.clone()),
+                        nat: c.and_then(|c| c.nat),
                     });
                 }
                 if role == Role::Router {
@@ -367,6 +382,9 @@ impl DeviceRt {
                             dhcp: false,
                             helper: s.helper_address.as_deref().and_then(parse_ipv4),
                             p2p: false,
+                            acl_in: s.acl_in.clone(),
+                            acl_out: s.acl_out.clone(),
+                            nat: s.nat,
                         });
                     }
                 }
@@ -382,6 +400,9 @@ impl DeviceRt {
                         dhcp: false,
                         helper: s.helper_address.as_deref().and_then(parse_ipv4),
                         p2p: false,
+                        acl_in: s.acl_in.clone(),
+                        acl_out: s.acl_out.clone(),
+                        nat: s.nat,
                     });
                 }
             }
@@ -477,8 +498,46 @@ impl DeviceRt {
             next_ip_id: 1,
             next_ident: 1,
             next_port: EPHEMERAL_START,
+            stp: role
+                .is_switch()
+                .then(|| crate::stp::StpBridge::from_schema(d, base_mac, None)),
+            rip: None,
+            ospf: None,
+            dyn_routes: Vec::new(),
+            acls: BTreeMap::new(),
+            nat: None,
         };
+        let prev_same = prev.as_ref().filter(|p| p.id == d.id);
+        rt.acls = cfg
+            .acls
+            .iter()
+            .map(|a| {
+                let old = prev_same.and_then(|p| p.acls.get(&a.name));
+                (a.name.clone(), crate::acl::AclRt::from_schema(a, old))
+            })
+            .collect();
+        rt.nat = crate::nat::NatRt::from_config(cfg, prev_same.and_then(|p| p.nat.clone()));
+        let dynamic = rt.ip_routing;
+        let (prev_rip, prev_ospf, prev_dyn) = match &prev {
+            Some(p) if p.id == d.id => (p.rip.clone(), p.ospf.clone(), p.dyn_routes.clone()),
+            _ => (None, None, Vec::new()),
+        };
+        if dynamic {
+            rt.rip = crate::routing::RipRt::from_config(cfg, prev_rip);
+            rt.ospf = crate::routing::OspfRt::from_config(cfg, prev_ospf);
+            rt.dyn_routes = prev_dyn
+                .into_iter()
+                .filter(|r| match r.source {
+                    crate::routing::RouteSource::Rip => rt.rip.is_some(),
+                    crate::routing::RouteSource::Ospf => rt.ospf.is_some(),
+                })
+                .filter(|r| r.iface < rt.l3.len())
+                .collect();
+        }
         if let Some(p) = prev.filter(|p| p.id == d.id && p.ports.len() == rt.ports.len()) {
+            if rt.stp.is_some() {
+                rt.stp = Some(crate::stp::StpBridge::from_schema(d, base_mac, p.stp));
+            }
             // Las direcciones obtenidas por DHCP sobreviven a cambios de configuración que
             // no toquen el modo de la interfaz.
             for (i, iface) in rt.l3.iter_mut().enumerate() {

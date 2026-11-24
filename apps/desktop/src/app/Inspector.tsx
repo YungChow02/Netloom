@@ -24,6 +24,7 @@ import {
 import { useDocument } from "../store/document.ts";
 import { useEditor } from "../store/editor.ts";
 import { useSim } from "../store/sim.ts";
+import { AccessLists, DynamicRouting, NatSection, SpanningTree } from "./inspector/phase3.tsx";
 import {
   DhcpPools,
   DnsRecords,
@@ -472,9 +473,8 @@ function StaticRoutes({ device }: { device: Device }) {
   );
 }
 
-function Tables({ device }: { device: Device }) {
+function Tables({ device, tables }: { device: Device; tables: DeviceTables | null }) {
   const { t } = useTranslation();
-  const tables = useTables(device.id);
   if (!tables) return null;
   const isSwitch = device.kind.startsWith("switch");
   return (
@@ -542,6 +542,7 @@ function Tables({ device }: { device: Device }) {
                   <tr key={`${r.code}${r.prefix}${r.nextHop ?? r.port}`}>
                     <td>{r.code}</td>
                     <td>{r.prefix}</td>
+                    <td>{r.distance !== undefined ? `[${r.distance}/${r.metric ?? 0}]` : ""}</td>
                     <td>{r.nextHop ?? r.port}</td>
                   </tr>
                 ))}
@@ -603,6 +604,8 @@ function SwitchPorts({ device }: { device: Device }) {
 function DevicePanel({ device }: { device: Device }) {
   const { t } = useTranslation();
   const openConsole = useEditor((s) => s.openConsole);
+  const tables = useTables(device.id);
+  const routing = device.kind === "router" || device.kind === "switch-l3";
   return (
     <>
       <header className="nl-inspector__header">
@@ -659,6 +662,7 @@ function DevicePanel({ device }: { device: Device }) {
           <Subinterfaces device={device} />
           <StaticRoutes device={device} />
           <DhcpPools device={device} />
+          <NatSection device={device} tables={tables} />
         </>
       ) : null}
       {device.kind.startsWith("switch") ? (
@@ -667,9 +671,16 @@ function DevicePanel({ device }: { device: Device }) {
           <SwitchVlans device={device} />
           <SwitchL3 device={device} />
           {device.kind === "switch-l3" ? <StaticRoutes device={device} /> : null}
+          <SpanningTree device={device} tables={tables} />
         </>
       ) : null}
-      <Tables device={device} />
+      {routing ? (
+        <>
+          <DynamicRouting device={device} tables={tables} />
+          <AccessLists device={device} tables={tables} />
+        </>
+      ) : null}
+      <Tables device={device} tables={tables} />
     </>
   );
 }

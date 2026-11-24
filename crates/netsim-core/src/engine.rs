@@ -314,6 +314,11 @@ impl Engine {
         self.core.tables(device)
     }
 
+    /// Estado actual de todos los enlaces.
+    pub fn link_infos(&self) -> Vec<crate::api::LinkInfo> {
+        self.core.link_infos()
+    }
+
     /// Acceso al generador para los modelos de dispositivo.
     pub fn rng_mut(&mut self) -> &mut SimRng {
         &mut self.core.rng

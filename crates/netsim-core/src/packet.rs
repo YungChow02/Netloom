@@ -12,6 +12,14 @@ pub const TPID_8021Q: u16 = 0x8100;
 pub const IPPROTO_ICMP: u8 = 1;
 pub const IPPROTO_TCP: u8 = 6;
 pub const IPPROTO_UDP: u8 = 17;
+pub const IPPROTO_OSPF: u8 = 89;
+/// Destino de las BPDU del árbol de expansión.
+pub const MAC_STP: MacAddr = MacAddr([0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
+/// Grupo de routers `RIPv2`.
+pub const IP_RIP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 9);
+/// Grupo de todos los routers OSPF.
+pub const IP_OSPF: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 5);
+pub const PORT_RIP: u16 = 520;
 /// Bytes de datos de un eco ICMP, como el ping de escritorio habitual.
 pub const ECHO_DATA_BYTES: u16 = 32;
 
@@ -33,6 +41,48 @@ pub struct Frame {
 pub enum L3 {
     Arp(Arp),
     Ipv4(Ipv4),
+    /// BPDU del árbol de expansión (LLC, sin IP).
+    Bpdu(Bpdu),
+}
+
+/// Identificador de puente: prioridad y MAC. Menor es mejor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BridgeId {
+    pub priority: u16,
+    pub mac: MacAddr,
+}
+
+impl std::fmt::Display for BridgeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} / {}", self.priority, self.mac)
+    }
+}
+
+/// Papel del puerto que envía la BPDU (solo en RSTP).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BpduRole {
+    Root,
+    Designated,
+    Alternate,
+}
+
+/// BPDU de configuración (802.1D) o RST (802.1w).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct Bpdu {
+    /// RST BPDU (versión 2); si no, BPDU de configuración clásica.
+    pub rstp: bool,
+    pub root: BridgeId,
+    pub cost: u32,
+    pub bridge: BridgeId,
+    /// Prioridad (byte alto) y número (byte bajo) del puerto que envía.
+    pub port: u16,
+    pub role: BpduRole,
+    pub proposal: bool,
+    pub agreement: bool,
+    pub tc: bool,
+    pub learning: bool,
+    pub forwarding: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +114,50 @@ pub enum IpPayload {
     Icmp(Icmp),
     Udp(Udp),
     Tcp(Tcp),
+    Ospf(Ospf),
+}
+
+/// Enlace descrito en un LSA de router.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LsaLink {
+    /// Adyacencia con otro router.
+    Router { id: Ipv4Addr, cost: u32 },
+    /// Red a la que se llega por este router.
+    Stub {
+        prefix: crate::addr::Prefix,
+        cost: u32,
+    },
+}
+
+/// LSA de router (tipo 1): los enlaces de un router y su número de secuencia.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lsa {
+    pub router: Ipv4Addr,
+    pub seq: u32,
+    pub links: Vec<LsaLink>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OspfBody {
+    Hello {
+        mask_len: u8,
+        hello_s: u16,
+        dead_s: u16,
+        priority: u8,
+        dr: Ipv4Addr,
+        bdr: Ipv4Addr,
+        /// Vecinos que este router ya oye en el segmento.
+        neighbors: Vec<Ipv4Addr>,
+    },
+    /// Actualización de estado de enlace con uno o varios LSA.
+    Update { lsas: Vec<Lsa> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ospf {
+    pub router_id: Ipv4Addr,
+    pub area: u32,
+    pub body: OspfBody,
 }
 
 /// Datos mínimos del paquete original que viajan dentro de un error ICMP.
@@ -80,6 +174,8 @@ pub enum Unreachable {
     Net = 0,
     Host = 1,
     Port = 3,
+    /// Filtrado por una ACL ("administratively prohibited").
+    Admin = 13,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +218,26 @@ pub enum App {
     Dhcp(Dhcp),
     Dns(Dns),
     Http(Http),
+    Rip(Rip),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RipCommand {
+    Request,
+    Response,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RipRoute {
+    pub prefix: crate::addr::Prefix,
+    /// Saltos; 16 = inalcanzable.
+    pub metric: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rip {
+    pub command: RipCommand,
+    pub routes: Vec<RipRoute>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +290,9 @@ pub enum Protocol {
     Dns,
     Tcp,
     Http,
+    Stp,
+    Rip,
+    Ospf,
 }
 
 /// Una capa del inspector. Las claves de campo son estables: la UI las traduce.
@@ -190,6 +309,7 @@ impl App {
             Self::Dhcp(_) => Protocol::Dhcp,
             Self::Dns(_) => Protocol::Dns,
             Self::Http(_) => Protocol::Http,
+            Self::Rip(_) => Protocol::Rip,
         }
     }
 
@@ -206,6 +326,7 @@ impl App {
             Self::Http(Http::Response { body, .. }) => {
                 u16::try_from(60 + body.len()).unwrap_or(u16::MAX)
             }
+            Self::Rip(r) => u16::try_from(4 + 20 * r.routes.len()).unwrap_or(u16::MAX),
         }
     }
 
@@ -286,6 +407,28 @@ impl App {
                     ("httpLength", body.len().to_string()),
                 ],
             },
+            Self::Rip(r) => Layer {
+                osi: 7,
+                name: "RIPv2",
+                fields: vec![
+                    (
+                        "ripCommand",
+                        match r.command {
+                            RipCommand::Request => "request",
+                            RipCommand::Response => "response",
+                        }
+                        .to_owned(),
+                    ),
+                    (
+                        "ripRoutes",
+                        r.routes
+                            .iter()
+                            .map(|x| format!("{} ({})", x.prefix, x.metric))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                ],
+            },
         }
     }
 }
@@ -298,14 +441,18 @@ impl Frame {
                 IpPayload::Icmp(_) => Protocol::Icmp,
                 IpPayload::Udp(u) => u.app.protocol(),
                 IpPayload::Tcp(t) => t.app.as_ref().map_or(Protocol::Tcp, App::protocol),
+                IpPayload::Ospf(_) => Protocol::Ospf,
             },
+            L3::Bpdu(_) => Protocol::Stp,
         }
     }
 
     pub fn ethertype(&self) -> u16 {
-        match self.payload {
+        match &self.payload {
             L3::Arp(_) => ETHERTYPE_ARP,
             L3::Ipv4(_) => ETHERTYPE_IPV4,
+            // 802.3 con LLC: el campo lleva la longitud de la BPDU.
+            L3::Bpdu(b) => b.len(),
         }
     }
 
@@ -314,6 +461,7 @@ impl Frame {
         let payload = match &self.payload {
             L3::Arp(_) => 28,
             L3::Ipv4(ip) => 20u16.saturating_add(ip.payload.len()),
+            L3::Bpdu(b) => b.len(),
         };
         let tag = if self.vlan.is_some() { 4 } else { 0 };
         (14u16 + tag)
@@ -323,6 +471,7 @@ impl Frame {
     }
 
     /// Desglose por capas OSI para el inspector.
+    #[allow(clippy::too_many_lines)]
     pub fn layers(&self) -> Vec<Layer> {
         let mut eth = vec![
             ("dstMac", self.dst.to_string()),
@@ -331,11 +480,16 @@ impl Frame {
         if let Some(v) = self.vlan {
             eth.push(("vlanTag", format!("0x{TPID_8021Q:04x} · VLAN {v}")));
         }
-        eth.push(("etherType", format!("0x{:04x}", self.ethertype())));
+        let llc = matches!(self.payload, L3::Bpdu(_));
+        if llc {
+            eth.push(("etherType", format!("{} (802.3 LLC)", self.ethertype())));
+        } else {
+            eth.push(("etherType", format!("0x{:04x}", self.ethertype())));
+        }
         eth.push(("length", self.wire_len().to_string()));
         let mut out = vec![Layer {
             osi: 2,
-            name: "Ethernet II",
+            name: if llc { "Ethernet 802.3" } else { "Ethernet II" },
             fields: eth,
         }];
         match &self.payload {
@@ -356,11 +510,13 @@ impl Frame {
                     ("targetIp", a.target_ip.to_string()),
                 ],
             }),
+            L3::Bpdu(b) => out.push(b.layer()),
             L3::Ipv4(ip) => {
                 let proto = match ip.payload {
                     IpPayload::Icmp(_) => format!("{IPPROTO_ICMP} (ICMP)"),
                     IpPayload::Udp(_) => format!("{IPPROTO_UDP} (UDP)"),
                     IpPayload::Tcp(_) => format!("{IPPROTO_TCP} (TCP)"),
+                    IpPayload::Ospf(_) => format!("{IPPROTO_OSPF} (OSPF)"),
                 };
                 out.push(Layer {
                     osi: 3,
@@ -375,6 +531,7 @@ impl Frame {
                 });
                 match &ip.payload {
                     IpPayload::Icmp(i) => out.push(i.layer()),
+                    IpPayload::Ospf(o) => out.push(o.layer()),
                     IpPayload::Udp(u) => {
                         out.push(Layer {
                             osi: 4,
@@ -428,6 +585,121 @@ impl IpPayload {
             Self::Icmp(i) => i.len(),
             Self::Udp(u) => 8u16.saturating_add(u.app.len()),
             Self::Tcp(t) => 20u16.saturating_add(t.app.as_ref().map_or(0, App::len)),
+            Self::Ospf(o) => match &o.body {
+                OspfBody::Hello { neighbors, .. } => {
+                    u16::try_from(44 + 4 * neighbors.len()).unwrap_or(u16::MAX)
+                }
+                OspfBody::Update { lsas } => {
+                    u16::try_from(28 + lsas.iter().map(|l| 24 + 12 * l.links.len()).sum::<usize>())
+                        .unwrap_or(u16::MAX)
+                }
+            },
+        }
+    }
+}
+
+impl Bpdu {
+    /// Bytes de la BPDU con su cabecera LLC.
+    fn len(&self) -> u16 {
+        if self.rstp { 39 } else { 38 }
+    }
+
+    fn layer(&self) -> Layer {
+        let mut flags = Vec::new();
+        if self.proposal {
+            flags.push("proposal");
+        }
+        if self.agreement {
+            flags.push("agreement");
+        }
+        if self.tc {
+            flags.push("TC");
+        }
+        if self.learning {
+            flags.push("learning");
+        }
+        if self.forwarding {
+            flags.push("forwarding");
+        }
+        let mut fields = vec![
+            (
+                "stpVersion",
+                if self.rstp {
+                    "802.1w (RSTP)"
+                } else {
+                    "802.1D (STP)"
+                }
+                .to_owned(),
+            ),
+            ("stpRoot", self.root.to_string()),
+            ("stpCost", self.cost.to_string()),
+            ("stpBridge", self.bridge.to_string()),
+            (
+                "stpPort",
+                format!("{}.{}", self.port >> 8, self.port & 0xff),
+            ),
+        ];
+        if self.rstp {
+            fields.push((
+                "stpRole",
+                match self.role {
+                    BpduRole::Root => "root",
+                    BpduRole::Designated => "designated",
+                    BpduRole::Alternate => "alternate",
+                }
+                .to_owned(),
+            ));
+        }
+        fields.push(("stpFlags", flags.join(", ")));
+        Layer {
+            osi: 2,
+            name: "STP",
+            fields,
+        }
+    }
+}
+
+impl Ospf {
+    fn layer(&self) -> Layer {
+        let mut fields = vec![
+            ("routerId", self.router_id.to_string()),
+            ("ospfArea", self.area.to_string()),
+        ];
+        match &self.body {
+            OspfBody::Hello {
+                hello_s,
+                dead_s,
+                dr,
+                neighbors,
+                ..
+            } => {
+                fields.insert(0, ("ospfType", "1 (hello)".to_owned()));
+                fields.push(("ospfTimers", format!("{hello_s} / {dead_s} s")));
+                fields.push(("ospfDr", dr.to_string()));
+                fields.push((
+                    "ospfNeighbors",
+                    neighbors
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ));
+            }
+            OspfBody::Update { lsas } => {
+                fields.insert(0, ("ospfType", "4 (LS update)".to_owned()));
+                fields.push((
+                    "ospfLsas",
+                    lsas.iter()
+                        .map(|l| format!("{} #{}", l.router, l.seq))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ));
+            }
+        }
+        Layer {
+            osi: 3,
+            name: "OSPF",
+            fields,
         }
     }
 }

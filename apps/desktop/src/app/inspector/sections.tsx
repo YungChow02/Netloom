@@ -21,7 +21,7 @@ const vlanOk = (s: string) => VLAN_RE.test(s) && Number(s) >= 1 && Number(s) <= 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 
-function Section({
+export function Section({
   title,
   children,
   testId,
@@ -38,7 +38,7 @@ function Section({
   );
 }
 
-function Row({
+export function Row({
   children,
   onRemove,
   label,
@@ -64,7 +64,7 @@ function Row({
   );
 }
 
-function Input(props: {
+export function Input(props: {
   label: string;
   value: string;
   onChange: (v: string) => void;

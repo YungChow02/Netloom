@@ -116,14 +116,29 @@ test.describe("Fase 1: topología, ping y simulación", () => {
     await expect(page.getByTestId("terminal-output")).toContainText("running-config");
   });
 
-  test("impide bucles entre switches y lo explica", async ({ page }) => {
+  test("un bucle entre switches se permite y el árbol de expansión bloquea un puerto", async ({
+    page,
+  }) => {
     await ready(page);
     for (let i = 0; i < 2; i++) await page.getByTestId("palette-switch-l2").click();
     await dragDevice(page, "SW2", 200, 0);
     await connect(page, "SW1", "SW2");
     await connect(page, "SW1", "SW2");
-    await expect(page.getByText("Ese cable crearía un bucle entre switches")).toBeVisible();
-    expect(await links(page)).toHaveLength(1);
+    expect(await links(page)).toHaveLength(2);
+    // Uno de los dos switches es la raíz; el otro deja un puerto alternativo descartando.
+    await expect
+      .poll(
+        async () => {
+          let text = "";
+          for (const sw of ["SW1", "SW2"]) {
+            await clickDevice(page, sw);
+            text += (await page.getByTestId("stp-table").textContent()) ?? "";
+          }
+          return text.match(/alternativo/g)?.length ?? 0;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(1);
   });
 });
 

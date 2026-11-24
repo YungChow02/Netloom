@@ -73,6 +73,7 @@ fn subif(r: &mut Device, parent: &str, vlan: u16, ip: &str, len: u8, helper: Opt
         shutdown: false,
         ipv4: Some(ipcfg(ip, len)),
         helper_address: helper.map(Into::into),
+        ..Default::default()
     });
 }
 
@@ -371,6 +372,7 @@ fn layer3_switch_needs_ip_routing() {
             shutdown: false,
             ipv4: Some(ipcfg(ip, 24)),
             helper_address: None,
+            ..Default::default()
         });
     }
     let p = project(

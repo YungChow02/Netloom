@@ -89,8 +89,153 @@ function campus() {
   return p;
 }
 
-writeFileSync(
-  new URL("../examples/fase2-campus.nlt", import.meta.url),
-  `${JSON.stringify(campus(), null, 2)}\n`,
-);
-console.log("examples/fase2-campus.nlt");
+function base(title, id, seed) {
+  const p = newProject("es", title, "0.3.0");
+  p.meta = { ...p.meta, id, createdAt: STAMP, updatedAt: STAMP };
+  p.sim.seed = seed;
+  const names = [];
+  const add = (kind, did, x, y) => {
+    const d = createDevice(kind, did, { x, y }, names);
+    names.push(d.name);
+    p.devices[did] = d;
+    return d;
+  };
+  const link = (lid, a, pa, b, pb, cable) => {
+    p.links[lid] = { id: lid, a: { device: a, port: pa }, b: { device: b, port: pb }, cable };
+  };
+  return { p, add, link };
+}
+
+const ip = (address, prefixLength = 24) => ({ mode: "static", address, prefixLength });
+const up = (address, prefixLength) => ({ shutdown: false, ipv4: ip(address, prefixLength) });
+
+// Tres switches en triángulo: el árbol de expansión bloquea un puerto y lo abre si cae un cable.
+function stpTriangle() {
+  const { p, add, link } = base("Fase 3: triángulo de switches con RSTP", "p-stp", "5eed03");
+  const s1 = add("switch-l2", "sw1", 0, -140);
+  add("switch-l2", "sw2", -160, 40);
+  add("switch-l2", "sw3", 160, 40);
+  const pc1 = add("pc", "pc1", -260, 160);
+  const pc2 = add("pc", "pc2", 260, 160);
+  s1.config.stp = { mode: "rstp", priority: 4096 };
+  pc1.config.interfaces.eth0 = up("10.0.0.11");
+  pc2.config.interfaces.eth0 = up("10.0.0.12");
+  link("l1", "sw1", "g0/1", "sw2", "g0/1", "fiber");
+  link("l2", "sw1", "g0/2", "sw3", "g0/1", "fiber");
+  link("l3", "sw2", "g0/2", "sw3", "g0/2", "fiber");
+  link("l4", "pc1", "eth0", "sw2", "f0/1", "copper-straight");
+  link("l5", "pc2", "eth0", "sw3", "f0/1", "copper-straight");
+  return p;
+}
+
+// Tres routers OSPF en triángulo con una red de PC en cada extremo.
+function ospfTriangle() {
+  const { p, add, link } = base("Fase 3: triángulo OSPF", "p-ospf", "5eed04");
+  const r1 = add("router", "r1", 0, -140);
+  const r2 = add("router", "r2", -180, 40);
+  const r3 = add("router", "r3", 180, 40);
+  const pc1 = add("pc", "pc1", -300, 180);
+  const pc2 = add("pc", "pc2", 300, 180);
+  r1.config.interfaces["g0/0"] = up("10.0.12.1", 30);
+  r1.config.interfaces["g0/1"] = up("10.0.13.1", 30);
+  r2.config.interfaces["g0/0"] = up("10.0.12.2", 30);
+  r2.config.interfaces["g0/1"] = up("10.0.23.1", 30);
+  r2.config.interfaces["g0/2"] = up("192.168.1.1");
+  r3.config.interfaces["g0/0"] = up("10.0.13.2", 30);
+  r3.config.interfaces["g0/1"] = up("10.0.23.2", 30);
+  r3.config.interfaces["g0/2"] = up("192.168.2.1");
+  const ospf = (rid, nets) => ({
+    processId: 1,
+    routerId: rid,
+    networks: nets.map((address) => ({ address, wildcard: "0.0.0.255", area: 0 })),
+    passiveInterfaces: [],
+  });
+  r1.config.ospf = ospf("1.1.1.1", ["10.0.12.0", "10.0.13.0"]);
+  r2.config.ospf = ospf("2.2.2.2", ["10.0.12.0", "10.0.23.0", "192.168.1.0"]);
+  r3.config.ospf = ospf("3.3.3.3", ["10.0.13.0", "10.0.23.0", "192.168.2.0"]);
+  pc1.config.interfaces.eth0 = up("192.168.1.10");
+  pc1.config.defaultGateway = "192.168.1.1";
+  pc2.config.interfaces.eth0 = up("192.168.2.10");
+  pc2.config.defaultGateway = "192.168.2.1";
+  link("l1", "r1", "g0/0", "r2", "g0/0", "copper-cross");
+  link("l2", "r1", "g0/1", "r3", "g0/0", "copper-cross");
+  link("l3", "r2", "g0/1", "r3", "g0/1", "copper-cross");
+  link("l4", "pc1", "eth0", "r2", "g0/2", "copper-cross");
+  link("l5", "pc2", "eth0", "r3", "g0/2", "copper-cross");
+  return p;
+}
+
+// Una oficina sale a Internet con PAT; una ACL impide que PC2 navegue.
+function aclNat() {
+  const { p, add, link } = base("Fase 3: ACL y NAT", "p-aclnat", "5eed05");
+  const pc1 = add("pc", "pc1", -300, 100);
+  const pc2 = add("pc", "pc2", -300, -60);
+  add("switch-l2", "sw1", -160, 20);
+  const r1 = add("router", "r1", 0, 20);
+  const web = add("server", "web1", 180, 20);
+  for (const [h, a] of [
+    [pc1, "192.168.1.10"],
+    [pc2, "192.168.1.11"],
+  ]) {
+    h.config.interfaces.eth0 = up(a);
+    h.config.defaultGateway = "192.168.1.1";
+  }
+  r1.config.interfaces["g0/0"] = { ...up("192.168.1.1"), nat: "inside", aclIn: "110" };
+  r1.config.interfaces["g0/1"] = { ...up("203.0.113.1"), nat: "outside" };
+  const any = { address: "0.0.0.0", wildcard: "255.255.255.255" };
+  r1.config.acls = [
+    {
+      name: "1",
+      kind: "standard",
+      entries: [
+        {
+          action: "permit",
+          protocol: "ip",
+          source: { address: "192.168.1.0", wildcard: "0.0.0.255" },
+        },
+      ],
+    },
+    {
+      name: "110",
+      kind: "extended",
+      entries: [
+        {
+          action: "deny",
+          protocol: "tcp",
+          source: { address: "192.168.1.11", wildcard: "0.0.0.0" },
+          destination: any,
+          destinationPort: { op: "eq", port: 80 },
+        },
+        { action: "permit", protocol: "ip", source: any, destination: any },
+      ],
+    },
+  ];
+  r1.config.nat = {
+    statics: [],
+    pools: [],
+    dynamics: [{ acl: "1", interface: "g0/1", overload: true }],
+  };
+  web.config.interfaces.eth0 = up("203.0.113.10");
+  web.config.defaultGateway = "203.0.113.1";
+  web.config.httpPages = [{ path: "/", content: "Internet\nHas salido a Internet con PAT." }];
+  link("l1", "pc1", "eth0", "sw1", "f0/1", "copper-straight");
+  link("l2", "pc2", "eth0", "sw1", "f0/2", "copper-straight");
+  link("l3", "sw1", "f0/3", "r1", "g0/0", "copper-straight");
+  link("l4", "r1", "g0/1", "web1", "eth0", "copper-cross");
+  return p;
+}
+
+const examples = {
+  "fase2-campus.nlt": campus(),
+  "fase3-stp.nlt": stpTriangle(),
+  "fase3-ospf.nlt": ospfTriangle(),
+  "fase3-acl-nat.nlt": aclNat(),
+};
+for (const [name, proj] of Object.entries(examples)) {
+  writeFileSync(
+    new URL(`../examples/${name}`, import.meta.url),
+    `${JSON.stringify(proj, null, 2)}
+`,
+  );
+  console.log(`examples/${name}`);
+}

@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn versions_are_exposed() {
         assert_eq!(engine_version(), ENGINE_VERSION);
-        assert_eq!(schema_version(), 2);
+        assert_eq!(schema_version(), 3);
     }
 
     #[test]

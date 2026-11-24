@@ -198,14 +198,21 @@ export class TopologyView {
       const ux = (b.x - a.x) / len;
       const uy = (b.y - a.y) / len;
       const info = this.links[l.id];
-      const color =
+      const base =
         info?.state === "up" ? p.up : info?.state === "negotiating" ? p.negotiating : p.down;
-      const list = byColor.get(color) ?? [];
+      // Un extremo de switch que el árbol de expansión no deja reenviar se ve en ámbar.
+      const end = (stp: string | undefined) =>
+        info?.state === "up" && stp && stp !== "forwarding" ? p.negotiating : base;
       if (len > DOT_OFFSET * 2) {
-        list.push([a.x + ux * DOT_OFFSET, a.y + uy * DOT_OFFSET]);
-        list.push([b.x - ux * DOT_OFFSET, b.y - uy * DOT_OFFSET]);
+        for (const [color, x, y] of [
+          [end(info?.stpA), a.x + ux * DOT_OFFSET, a.y + uy * DOT_OFFSET],
+          [end(info?.stpB), b.x - ux * DOT_OFFSET, b.y - uy * DOT_OFFSET],
+        ] as const) {
+          const list = byColor.get(color) ?? [];
+          list.push([x, y]);
+          byColor.set(color, list);
+        }
       }
-      byColor.set(color, list);
       if (showPorts && len > DOT_OFFSET * 3) {
         const off = DOT_OFFSET + 16;
         for (const [pt, port, sign] of [

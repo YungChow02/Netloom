@@ -1,0 +1,840 @@
+{
+  "format": "netloom-topology",
+  "schemaVersion": 3,
+  "appVersion": "0.3.0",
+  "meta": {
+    "id": "p-stp",
+    "title": "Fase 3: triángulo de switches con RSTP",
+    "createdAt": "2026-11-23T00:00:00.000Z",
+    "updatedAt": "2026-11-23T00:00:00.000Z",
+    "locale": "es"
+  },
+  "sim": {
+    "seed": "5eed03",
+    "speed": 1
+  },
+  "devices": {
+    "sw1": {
+      "id": "sw1",
+      "kind": "switch-l2",
+      "model": "S-24",
+      "name": "SW1",
+      "position": {
+        "x": 0,
+        "y": -140
+      },
+      "ports": [
+        {
+          "id": "f0/1",
+          "name": "f0/1",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:00",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/2",
+          "name": "f0/2",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:01",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/3",
+          "name": "f0/3",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:02",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/4",
+          "name": "f0/4",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:03",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/5",
+          "name": "f0/5",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:04",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/6",
+          "name": "f0/6",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:05",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/7",
+          "name": "f0/7",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:06",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/8",
+          "name": "f0/8",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:07",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/9",
+          "name": "f0/9",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:08",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/10",
+          "name": "f0/10",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:09",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/11",
+          "name": "f0/11",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:0a",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/12",
+          "name": "f0/12",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:0b",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/13",
+          "name": "f0/13",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:0c",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/14",
+          "name": "f0/14",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:0d",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/15",
+          "name": "f0/15",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:0e",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/16",
+          "name": "f0/16",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:0f",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/17",
+          "name": "f0/17",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:10",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/18",
+          "name": "f0/18",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:11",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/19",
+          "name": "f0/19",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:12",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/20",
+          "name": "f0/20",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:13",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/21",
+          "name": "f0/21",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:14",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/22",
+          "name": "f0/22",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:15",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/23",
+          "name": "f0/23",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:16",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/24",
+          "name": "f0/24",
+          "media": "copper",
+          "mac": "02:9d:49:58:ba:17",
+          "speedMbps": 100
+        },
+        {
+          "id": "g0/1",
+          "name": "g0/1",
+          "media": "fiber",
+          "mac": "02:9d:49:58:ba:18",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/2",
+          "name": "g0/2",
+          "media": "fiber",
+          "mac": "02:9d:49:58:ba:19",
+          "speedMbps": 1000
+        }
+      ],
+      "config": {
+        "hostname": "SW1",
+        "interfaces": {},
+        "staticRoutes": [],
+        "ipRouting": false,
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 4096
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    },
+    "sw2": {
+      "id": "sw2",
+      "kind": "switch-l2",
+      "model": "S-24",
+      "name": "SW2",
+      "position": {
+        "x": -160,
+        "y": 40
+      },
+      "ports": [
+        {
+          "id": "f0/1",
+          "name": "f0/1",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:00",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/2",
+          "name": "f0/2",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:01",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/3",
+          "name": "f0/3",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:02",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/4",
+          "name": "f0/4",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:03",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/5",
+          "name": "f0/5",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:04",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/6",
+          "name": "f0/6",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:05",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/7",
+          "name": "f0/7",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:06",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/8",
+          "name": "f0/8",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:07",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/9",
+          "name": "f0/9",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:08",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/10",
+          "name": "f0/10",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:09",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/11",
+          "name": "f0/11",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:0a",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/12",
+          "name": "f0/12",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:0b",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/13",
+          "name": "f0/13",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:0c",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/14",
+          "name": "f0/14",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:0d",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/15",
+          "name": "f0/15",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:0e",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/16",
+          "name": "f0/16",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:0f",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/17",
+          "name": "f0/17",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:10",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/18",
+          "name": "f0/18",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:11",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/19",
+          "name": "f0/19",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:12",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/20",
+          "name": "f0/20",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:13",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/21",
+          "name": "f0/21",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:14",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/22",
+          "name": "f0/22",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:15",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/23",
+          "name": "f0/23",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:16",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/24",
+          "name": "f0/24",
+          "media": "copper",
+          "mac": "02:9c:49:57:27:17",
+          "speedMbps": 100
+        },
+        {
+          "id": "g0/1",
+          "name": "g0/1",
+          "media": "fiber",
+          "mac": "02:9c:49:57:27:18",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/2",
+          "name": "g0/2",
+          "media": "fiber",
+          "mac": "02:9c:49:57:27:19",
+          "speedMbps": 1000
+        }
+      ],
+      "config": {
+        "hostname": "SW2",
+        "interfaces": {},
+        "staticRoutes": [],
+        "ipRouting": false,
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    },
+    "sw3": {
+      "id": "sw3",
+      "kind": "switch-l2",
+      "model": "S-24",
+      "name": "SW3",
+      "position": {
+        "x": 160,
+        "y": 40
+      },
+      "ports": [
+        {
+          "id": "f0/1",
+          "name": "f0/1",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:00",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/2",
+          "name": "f0/2",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:01",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/3",
+          "name": "f0/3",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:02",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/4",
+          "name": "f0/4",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:03",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/5",
+          "name": "f0/5",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:04",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/6",
+          "name": "f0/6",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:05",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/7",
+          "name": "f0/7",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:06",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/8",
+          "name": "f0/8",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:07",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/9",
+          "name": "f0/9",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:08",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/10",
+          "name": "f0/10",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:09",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/11",
+          "name": "f0/11",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:0a",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/12",
+          "name": "f0/12",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:0b",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/13",
+          "name": "f0/13",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:0c",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/14",
+          "name": "f0/14",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:0d",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/15",
+          "name": "f0/15",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:0e",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/16",
+          "name": "f0/16",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:0f",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/17",
+          "name": "f0/17",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:10",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/18",
+          "name": "f0/18",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:11",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/19",
+          "name": "f0/19",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:12",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/20",
+          "name": "f0/20",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:13",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/21",
+          "name": "f0/21",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:14",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/22",
+          "name": "f0/22",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:15",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/23",
+          "name": "f0/23",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:16",
+          "speedMbps": 100
+        },
+        {
+          "id": "f0/24",
+          "name": "f0/24",
+          "media": "copper",
+          "mac": "02:9b:49:55:94:17",
+          "speedMbps": 100
+        },
+        {
+          "id": "g0/1",
+          "name": "g0/1",
+          "media": "fiber",
+          "mac": "02:9b:49:55:94:18",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/2",
+          "name": "g0/2",
+          "media": "fiber",
+          "mac": "02:9b:49:55:94:19",
+          "speedMbps": 1000
+        }
+      ],
+      "config": {
+        "hostname": "SW3",
+        "interfaces": {},
+        "staticRoutes": [],
+        "ipRouting": false,
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    },
+    "pc1": {
+      "id": "pc1",
+      "kind": "pc",
+      "model": "PC-1",
+      "name": "PC1",
+      "position": {
+        "x": -260,
+        "y": 160
+      },
+      "ports": [
+        {
+          "id": "eth0",
+          "name": "eth0",
+          "media": "copper",
+          "mac": "02:9a:50:54:cf:00",
+          "speedMbps": 1000
+        }
+      ],
+      "config": {
+        "hostname": "PC1",
+        "interfaces": {
+          "eth0": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.0.11",
+              "prefixLength": 24
+            }
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    },
+    "pc2": {
+      "id": "pc2",
+      "kind": "pc",
+      "model": "PC-1",
+      "name": "PC2",
+      "position": {
+        "x": 260,
+        "y": 160
+      },
+      "ports": [
+        {
+          "id": "eth0",
+          "name": "eth0",
+          "media": "copper",
+          "mac": "02:9b:50:56:62:00",
+          "speedMbps": 1000
+        }
+      ],
+      "config": {
+        "hostname": "PC2",
+        "interfaces": {
+          "eth0": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.0.12",
+              "prefixLength": 24
+            }
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    }
+  },
+  "links": {
+    "l1": {
+      "id": "l1",
+      "a": {
+        "device": "sw1",
+        "port": "g0/1"
+      },
+      "b": {
+        "device": "sw2",
+        "port": "g0/1"
+      },
+      "cable": "fiber"
+    },
+    "l2": {
+      "id": "l2",
+      "a": {
+        "device": "sw1",
+        "port": "g0/2"
+      },
+      "b": {
+        "device": "sw3",
+        "port": "g0/1"
+      },
+      "cable": "fiber"
+    },
+    "l3": {
+      "id": "l3",
+      "a": {
+        "device": "sw2",
+        "port": "g0/2"
+      },
+      "b": {
+        "device": "sw3",
+        "port": "g0/2"
+      },
+      "cable": "fiber"
+    },
+    "l4": {
+      "id": "l4",
+      "a": {
+        "device": "pc1",
+        "port": "eth0"
+      },
+      "b": {
+        "device": "sw2",
+        "port": "f0/1"
+      },
+      "cable": "copper-straight"
+    },
+    "l5": {
+      "id": "l5",
+      "a": {
+        "device": "pc2",
+        "port": "eth0"
+      },
+      "b": {
+        "device": "sw3",
+        "port": "f0/1"
+      },
+      "cable": "copper-straight"
+    }
+  },
+  "annotations": {},
+  "groups": {}
+}

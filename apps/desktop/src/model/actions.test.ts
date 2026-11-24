@@ -40,18 +40,13 @@ describe("acciones de edición", () => {
     expect(connect(pc, "nadie")).toEqual({ ok: false, reason: "missing" });
   });
 
-  it("impide bucles de capa 2 entre switches", () => {
+  it("permite bucles de capa 2: los resuelve el árbol de expansión", () => {
     const s1 = addDevice("switch-l2", { x: 0, y: 0 });
     const s2 = addDevice("switch-l2", { x: 0, y: 0 });
     const s3 = addDevice("switch-l2", { x: 0, y: 0 });
     expect(connect(s1, s2).ok).toBe(true);
     expect(connect(s2, s3).ok).toBe(true);
-    expect(connect(s3, s1)).toEqual({ ok: false, reason: "l2-loop" });
-    expect(connect(s1, s2)).toEqual({ ok: false, reason: "l2-loop" });
-    // Un router en medio separa los dominios: no hay bucle.
-    const r = addDevice("router", { x: 0, y: 0 });
-    expect(connect(r, s1).ok).toBe(true);
-    expect(connect(r, s3).ok).toBe(true);
+    expect(connect(s3, s1).ok).toBe(true);
   });
 
   it("borrar un dispositivo borra sus cables", () => {

@@ -626,6 +626,7 @@ impl Core {
                 self.on_dns_answer(dev, iface, frame, r);
                 true
             }
+            (App::Rip(r), crate::packet::PORT_RIP) => self.on_rip(dev, iface, frame, ip, r),
             _ => false,
         };
         if !handled && ip.dst != Ipv4Addr::BROADCAST {
@@ -983,6 +984,20 @@ impl Core {
                 port,
             },
         );
+    }
+
+    /// Una ACL rechazó la conexión que abría el navegador desde `port`.
+    pub(crate) fn tcp_prohibited(&mut self, dev: &str, port: u16) {
+        let Some(d) = self.devices.get_mut(dev) else {
+            return;
+        };
+        if d.tcp
+            .get(&port)
+            .is_some_and(|c| c.state == TcpState::SynSent)
+            && let Some(c) = d.tcp.remove(&port)
+        {
+            self.browser_error(dev, &c.url, "prohibited");
+        }
     }
 
     pub(crate) fn tcp_timeout(&mut self, dev: &str, port: u16) {

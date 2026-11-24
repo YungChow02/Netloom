@@ -1,4 +1,4 @@
-//! Tipos del documento, versión 1 del formato.
+//! Tipos del documento (versión actual del formato: ver `CURRENT_SCHEMA_VERSION`).
 //!
 //! Los mapas usan `BTreeMap` para que la serialización y la iteración sean deterministas.
 
@@ -184,6 +184,22 @@ pub struct DeviceConfig {
     /// Páginas del servicio HTTP (servidores).
     #[serde(default)]
     pub http_pages: Vec<HttpPage>,
+    /// Árbol de expansión (switches).
+    #[serde(default)]
+    pub stp: StpConfig,
+    /// RIP versión 2. `None` = desactivado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub rip: Option<RipConfig>,
+    /// OSPF de área única. `None` = desactivado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ospf: Option<OspfConfig>,
+    /// Listas de control de acceso, en el orden en que se crearon.
+    #[serde(default)]
+    pub acls: Vec<Acl>,
+    #[serde(default)]
+    pub nat: NatConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -205,6 +221,26 @@ pub struct InterfaceConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub helper_address: Option<String>,
+    /// ACL aplicada al tráfico que entra por la interfaz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub acl_in: Option<String>,
+    /// ACL aplicada al tráfico que sale por la interfaz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub acl_out: Option<String>,
+    /// Lado de la interfaz para NAT.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub nat: Option<NatSide>,
+    /// Coste OSPF fijado a mano (si no, se calcula con el ancho de banda).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ospf_cost: Option<u32>,
+    /// Ajustes del árbol de expansión del puerto (switches).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub stp: Option<StpPortConfig>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -246,7 +282,7 @@ pub struct VlanConfig {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SubinterfaceConfig {
@@ -262,9 +298,18 @@ pub struct SubinterfaceConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub helper_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub acl_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub acl_out: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub nat: Option<NatSide>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SviConfig {
@@ -276,6 +321,15 @@ pub struct SviConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub helper_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub acl_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub acl_out: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub nat: Option<NatSide>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,4 +457,246 @@ impl ProjectFile {
             groups: BTreeMap::new(),
         }
     }
+}
+
+// ------------------------------------------------------------------ Fase 3
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum StpMode {
+    /// 802.1D clásico: escucha y aprendizaje de 15 s cada uno.
+    Stp,
+    /// 802.1w (Rapid): propuesta y acuerdo, convergencia en milisegundos.
+    #[default]
+    Rstp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StpConfig {
+    pub mode: StpMode,
+    /// Prioridad del puente: múltiplo de 4096 entre 0 y 61440.
+    pub priority: u16,
+}
+
+impl Default for StpConfig {
+    fn default() -> Self {
+        Self {
+            mode: StpMode::Rstp,
+            priority: 32_768,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StpPortConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub cost: Option<u32>,
+    /// Prioridad del puerto: múltiplo de 16 entre 0 y 240.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub priority: Option<u8>,
+    /// Puerto frontera (PortFast): pasa a reenviar sin esperar.
+    #[serde(default)]
+    pub edge: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RipConfig {
+    /// Redes con clase de la orden `network` (por ejemplo "10.0.0.0").
+    pub networks: Vec<String>,
+    /// Interfaces que escuchan pero no anuncian.
+    #[serde(default)]
+    pub passive_interfaces: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OspfNetwork {
+    pub address: String,
+    /// Máscara comodín, por ejemplo "0.0.0.255".
+    pub wildcard: String,
+    pub area: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OspfConfig {
+    pub process_id: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub router_id: Option<String>,
+    pub networks: Vec<OspfNetwork>,
+    #[serde(default)]
+    pub passive_interfaces: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum AclKind {
+    /// Solo mira el origen.
+    Standard,
+    /// Protocolo, origen, destino y puertos.
+    Extended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum AclAction {
+    Permit,
+    Deny,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum AclProtocol {
+    Ip,
+    Icmp,
+    Tcp,
+    Udp,
+}
+
+/// Dirección con máscara comodín. `any` = 0.0.0.0 255.255.255.255; `host X` = X 0.0.0.0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AclAddress {
+    pub address: String,
+    pub wildcard: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum PortOp {
+    Eq,
+    Neq,
+    Gt,
+    Lt,
+    Range,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PortMatch {
+    pub op: PortOp,
+    pub port: u16,
+    /// Fin del rango (solo con `range`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub port_end: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AclEntry {
+    pub action: AclAction,
+    pub protocol: AclProtocol,
+    pub source: AclAddress,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub source_port: Option<PortMatch>,
+    /// Solo en las extendidas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub destination: Option<AclAddress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub destination_port: Option<PortMatch>,
+    /// Tipo ICMP con nombre: echo, echo-reply, unreachable, time-exceeded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub icmp_type: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Acl {
+    /// Número (1-99 estándar, 100-199 extendida) o nombre.
+    pub name: String,
+    pub kind: AclKind,
+    pub entries: Vec<AclEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum NatSide {
+    Inside,
+    Outside,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum NatProtocol {
+    Tcp,
+    Udp,
+}
+
+/// `ip nat inside source static [tcp|udp] <local> [puerto] <global> [puerto]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NatStatic {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub protocol: Option<NatProtocol>,
+    pub local: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub local_port: Option<u16>,
+    pub global: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub global_port: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NatPool {
+    pub name: String,
+    pub start: String,
+    pub end: String,
+    pub prefix_length: u8,
+}
+
+/// `ip nat inside source list <acl> {pool <nombre> | interface <iface>} [overload]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NatDynamic {
+    pub acl: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub pool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub interface: Option<String>,
+    pub overload: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NatConfig {
+    pub statics: Vec<NatStatic>,
+    pub pools: Vec<NatPool>,
+    pub dynamics: Vec<NatDynamic>,
 }

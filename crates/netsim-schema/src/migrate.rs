@@ -11,12 +11,12 @@ use crate::SchemaError;
 /// Valor fijo del campo `format`.
 pub const FORMAT_ID: &str = "netloom-topology";
 /// Versión del formato que escribe esta aplicación.
-pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+pub const CURRENT_SCHEMA_VERSION: u32 = 3;
 
 type Migration = fn(Value) -> Result<Value, SchemaError>;
 
 /// `MIGRATIONS[i]` convierte de la versión `i + 1` a la `i + 2`.
-const MIGRATIONS: &[Migration] = &[v1_to_v2];
+const MIGRATIONS: &[Migration] = &[v1_to_v2, v2_to_v3];
 
 /// v2 (Fase 2) añade VLAN, subinterfaces, SVI, DHCP, DNS y HTTP a la configuración de cada
 /// dispositivo. Los documentos v1 no tienen nada de eso: se añaden vacíos.
@@ -42,6 +42,28 @@ fn v1_to_v2(mut v: Value) -> Result<Value, SchemaError> {
         ] {
             cfg.entry(key).or_insert_with(|| Value::Array(Vec::new()));
         }
+    }
+    Ok(v)
+}
+
+/// v3 (Fase 3) añade árbol de expansión, ACL y NAT con sus valores por defecto. RIP y OSPF
+/// son opcionales (sin ellos, desactivados) y no necesitan nada.
+fn v2_to_v3(mut v: Value) -> Result<Value, SchemaError> {
+    let Some(devices) = v.get_mut("devices").and_then(Value::as_object_mut) else {
+        return Ok(v);
+    };
+    for dev in devices.values_mut() {
+        let Some(cfg) = dev.get_mut("config").and_then(Value::as_object_mut) else {
+            return Err(SchemaError::InvalidStructure(
+                "device without config".into(),
+            ));
+        };
+        cfg.entry("stp")
+            .or_insert_with(|| serde_json::json!({"mode": "rstp", "priority": 32768}));
+        cfg.entry("acls")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        cfg.entry("nat")
+            .or_insert_with(|| serde_json::json!({"statics": [], "pools": [], "dynamics": []}));
     }
     Ok(v)
 }
@@ -86,13 +108,14 @@ mod tests {
 
     #[test]
     fn current_version_passes_through_unchanged() {
-        let v = json!({"format": FORMAT_ID, "schemaVersion": 2, "extra": [1, 2]});
+        let v = json!({"format": FORMAT_ID, "schemaVersion": 3, "extra": [1, 2]});
         assert_eq!(migrate_value(v.clone()), Ok(v));
     }
 
-    /// Un archivo real de la Fase 1 (v1) se abre en la v2 con los campos nuevos vacíos.
+    /// Un archivo real de la Fase 1 (v1) se abre en la versión actual con los campos nuevos
+    /// vacíos o con sus valores por defecto.
     #[test]
-    fn v1_file_migrates_to_v2() {
+    fn v1_file_migrates_to_current() {
         let v1 = json!({
             "format": FORMAT_ID, "schemaVersion": 1, "appVersion": "0.1.0",
             "meta": {"id": "p", "title": "", "createdAt": "x", "updatedAt": "x", "locale": "es"},
@@ -107,13 +130,53 @@ mod tests {
             "links": {}, "annotations": {}, "groups": {}
         });
         let v2 = migrate_value(v1).expect("migra");
-        assert_eq!(v2["schemaVersion"], 2);
+        assert_eq!(v2["schemaVersion"], 3);
         let cfg = &v2["devices"]["d"]["config"];
         assert_eq!(cfg["ipRouting"], false);
         assert_eq!(cfg["vlans"], json!([]));
         assert_eq!(cfg["httpPages"], json!([]));
         let p = crate::parse_project(&v2.to_string()).expect("parsea");
         assert_eq!(p.devices["d"].config.dhcp_pools, Vec::new());
+        assert_eq!(p.devices["d"].config.stp, crate::StpConfig::default());
+    }
+
+    /// Un archivo real de la Fase 2 (v2) gana STP por defecto, ACL y NAT vacíos.
+    #[test]
+    fn v2_file_migrates_to_v3() {
+        let v2 = json!({
+            "format": FORMAT_ID, "schemaVersion": 2, "appVersion": "0.2.0",
+            "meta": {"id": "p", "title": "", "createdAt": "x", "updatedAt": "x", "locale": "es"},
+            "sim": {"seed": "s", "speed": 1.0},
+            "devices": {"s": {
+                "id": "s", "kind": "switch-l2", "model": "S-24", "name": "SW1",
+                "position": {"x": 0.0, "y": 0.0},
+                "ports": [{"id": "f0/1", "name": "f0/1", "media": "copper", "mac": "02:00:00:00:00:01", "speedMbps": 100}],
+                "config": {"hostname": "SW1", "interfaces": {}, "staticRoutes": [], "ipRouting": false,
+                    "vlans": [{"id": 10, "name": "A"}], "subinterfaces": [], "vlanInterfaces": [],
+                    "dhcpPools": [], "dhcpExcluded": [], "dnsRecords": [], "httpPages": []},
+                "powered": true
+            }},
+            "links": {}, "annotations": {}, "groups": {}
+        });
+        let v3 = migrate_value(v2).expect("migra");
+        assert_eq!(v3["schemaVersion"], 3);
+        let cfg = &v3["devices"]["s"]["config"];
+        assert_eq!(cfg["stp"], json!({"mode": "rstp", "priority": 32768}));
+        assert_eq!(cfg["acls"], json!([]));
+        let p = crate::parse_project(&v3.to_string()).expect("parsea");
+        let c = &p.devices["s"].config;
+        assert_eq!(c.vlans.len(), 1);
+        assert_eq!(c.nat, crate::NatConfig::default());
+        assert!(c.rip.is_none() && c.ospf.is_none());
+    }
+
+    #[test]
+    fn v2_device_without_config_is_rejected() {
+        let v = json!({"format": FORMAT_ID, "schemaVersion": 2, "devices": {"d": {"id": "d"}}});
+        assert!(matches!(
+            migrate_value(v),
+            Err(SchemaError::InvalidStructure(_))
+        ));
     }
 
     #[test]

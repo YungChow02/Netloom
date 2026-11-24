@@ -1,12 +1,11 @@
 /**
  * Acciones de edición sobre el documento. Cada una es un paso del historial con nombre.
  */
-import type { CableKind, Device, DeviceConfig, Link, ProjectFile } from "@netloom/schema-ts";
+import type { CableKind, Device, DeviceConfig, Link } from "@netloom/schema-ts";
 import { useDocument } from "../store/document.ts";
 import {
   cableForMedia,
   createDevice,
-  isMdix,
   newId,
   type PlaceableKind,
   pickPorts,
@@ -27,35 +26,7 @@ export function addDevice(kind: PlaceableKind, position: { x: number; y: number 
 
 export type ConnectResult =
   | { ok: true; linkId: string }
-  | { ok: false; reason: "same-device" | "no-free-port" | "l2-loop" | "missing" };
-
-/** ¿Están `a` y `b` ya unidos por una cadena de switches? Entonces otro cable crea un bucle. */
-export function wouldCreateL2Loop(p: ProjectFile, a: string, b: string): boolean {
-  const da = p.devices[a];
-  const db = p.devices[b];
-  if (!da || !db || !isMdix(da.kind) || !isMdix(db.kind)) return false;
-  const adj = new Map<string, string[]>();
-  for (const l of Object.values(p.links)) {
-    const x = p.devices[l.a.device];
-    const y = p.devices[l.b.device];
-    if (!x || !y || !isMdix(x.kind) || !isMdix(y.kind)) continue;
-    adj.set(x.id, [...(adj.get(x.id) ?? []), y.id]);
-    adj.set(y.id, [...(adj.get(y.id) ?? []), x.id]);
-  }
-  const seen = new Set([a]);
-  const queue = [a];
-  while (queue.length) {
-    const cur = queue.shift() as string;
-    if (cur === b) return true;
-    for (const n of adj.get(cur) ?? []) {
-      if (!seen.has(n)) {
-        seen.add(n);
-        queue.push(n);
-      }
-    }
-  }
-  return false;
-}
+  | { ok: false; reason: "same-device" | "no-free-port" | "missing" };
 
 /** Une dos dispositivos por sus primeros puertos libres con el cable correcto. */
 export function connect(a: string, b: string): ConnectResult {
@@ -64,7 +35,6 @@ export function connect(a: string, b: string): ConnectResult {
   const db = p.devices[b];
   if (!da || !db) return { ok: false, reason: "missing" };
   if (a === b) return { ok: false, reason: "same-device" };
-  if (wouldCreateL2Loop(p, a, b)) return { ok: false, reason: "l2-loop" };
   const used = usedPorts(Object.values(p.links));
   // Un par de puertos del mismo medio (cobre, fibra o serie) con su cable correcto.
   const pick = pickPorts(da, db, used);

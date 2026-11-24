@@ -96,7 +96,7 @@ describe("catálogo", () => {
     expect(newId("d")).not.toBe(newId("d"));
     expect(newId("d")).toMatch(/^d-[0-9a-z]+$/);
     const p = newProject("es", "Sin título", "0.1.0");
-    expect(p.schemaVersion).toBe(2);
+    expect(p.schemaVersion).toBe(3);
     expect(p.meta.locale).toBe("es");
     expect(p.sim.seed).toMatch(/^[0-9a-f]+$/);
     expect(isPlaceable("router")).toBe(true);

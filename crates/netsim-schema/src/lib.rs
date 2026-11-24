@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn serialized_keys_are_camel_case() {
         let json = to_json_pretty(&sample()).expect("serializa");
-        assert!(json.contains("\"schemaVersion\": 2"));
+        assert!(json.contains(&format!("\"schemaVersion\": {CURRENT_SCHEMA_VERSION}")));
         assert!(json.contains("\"appVersion\""));
         assert!(json.contains("\"createdAt\""));
     }

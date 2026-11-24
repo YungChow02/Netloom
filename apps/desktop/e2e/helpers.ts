@@ -64,6 +64,11 @@ export async function setHostIp(page: Page, name: string, ip: string, gw = ""): 
 export async function run(page: Page, name: string, line: string): Promise<void> {
   const p = await at(page, name);
   await page.mouse.dblclick(p.x, p.y);
+  // Si el doble clic no llegó a abrir la consola (el lienzo aún repintaba), usa el botón.
+  if (!(await page.getByTestId("console-device").isVisible())) {
+    await clickDevice(page, name);
+    await page.getByTestId("open-console").click();
+  }
   const input = page.getByTestId("terminal-input");
   await expect(page.getByTestId("console-device")).toHaveValue(
     await page.evaluate(

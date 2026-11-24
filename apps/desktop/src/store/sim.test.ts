@@ -122,6 +122,9 @@ describe("estado de simulación", () => {
       dns: true,
       tcp: true,
       http: true,
+      stp: true,
+      rip: true,
+      ospf: true,
     });
     useSim.getState().reset();
     expect(useSim.getState().generation).toBe(g + 1);

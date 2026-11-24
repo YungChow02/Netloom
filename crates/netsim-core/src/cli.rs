@@ -9,8 +9,14 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use netsim_schema::{
-    AddressRange, DeviceConfig, DhcpPool, InterfaceConfig, Ipv4Config, Locale, StaticRoute,
-    SubinterfaceConfig, SviConfig, SwitchportConfig, SwitchportMode, VlanConfig,
+    Acl, AclKind, AddressRange, DeviceConfig, DhcpPool, InterfaceConfig, Ipv4Config, Locale,
+    NatDynamic, NatPool, NatSide, OspfConfig, OspfNetwork, RipConfig, StaticRoute, StpMode,
+    StpPortConfig, SubinterfaceConfig, SviConfig, SwitchportConfig, SwitchportMode, VlanConfig,
+};
+
+use crate::cli_ext::{
+    acl_number_kind, parse_acl_entry, parse_nat_list, parse_nat_static, parse_pool_mask,
+    run_global, run_iface, run_tail,
 };
 
 use crate::addr::{Prefix, mask_to_len, parse_ipv4};
@@ -39,6 +45,10 @@ pub enum Mode {
     ConfigIf(Target),
     ConfigVlan(u16),
     DhcpPool(String),
+    RouterRip,
+    RouterOspf(u16),
+    /// Lista de acceso con nombre (`ip access-list standard|extended NOMBRE`).
+    Acl(String, AclKind),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,6 +59,12 @@ enum M {
     I,
     V,
     D,
+    /// `router rip`
+    R,
+    /// `router ospf N`
+    O,
+    /// Lista de acceso con nombre.
+    L,
 }
 
 impl M {
@@ -60,6 +76,9 @@ impl M {
             Mode::ConfigIf(_) => Self::I,
             Mode::ConfigVlan(_) => Self::V,
             Mode::DhcpPool(_) => Self::D,
+            Mode::RouterRip => Self::R,
+            Mode::RouterOspf(_) => Self::O,
+            Mode::Acl(..) => Self::L,
         }
     }
 }
@@ -129,6 +148,53 @@ enum A {
     ShDhcp,
     ShRun,
     Do,
+    StpMode,
+    StpPrio,
+    StpVlanPrio,
+    Portfast,
+    NoPortfast,
+    StpCost,
+    StpPortPrio,
+    ShStp,
+    RouterRip,
+    NoRouterRip,
+    RipVersion,
+    RipNetwork,
+    NoRipNetwork,
+    NoAutoSummary,
+    AutoSummary,
+    Passive,
+    NoPassive,
+    RouterOspf,
+    NoRouterOspf,
+    OspfNetwork,
+    NoOspfNetwork,
+    OspfRid,
+    NoOspfRid,
+    OspfCost,
+    NoOspfCost,
+    AccessList,
+    NoAccessList,
+    IpAclStd,
+    IpAclExt,
+    NoIpAcl,
+    AclPermit,
+    AclDeny,
+    AccessGroup,
+    NoAccessGroup,
+    NatInside,
+    NatOutside,
+    NoNatSide,
+    NatStatic,
+    NoNatStatic,
+    NatList,
+    NoNatList,
+    NatPool,
+    NoNatPool,
+    ShAcl,
+    ShNat,
+    ShProtocols,
+    ShOspfNbr,
 }
 
 const ROUTER: u8 = 1;
@@ -147,10 +213,11 @@ struct Cmd {
 
 use T::{Iface, Ip, K, Mask, Rest, Vlan, Word};
 
-const ANY: &[M] = &[M::U, M::P, M::C, M::I, M::V, M::D];
+const ANY: &[M] = &[M::U, M::P, M::C, M::I, M::V, M::D, M::R, M::O, M::L];
 const EXEC: &[M] = &[M::U, M::P];
-const CFG: &[M] = &[M::C, M::I, M::V, M::D];
-const GLOBAL: &[M] = &[M::C, M::I, M::V, M::D];
+const CFG: &[M] = &[M::C, M::I, M::V, M::D, M::R, M::O, M::L];
+const GLOBAL: &[M] = &[M::C, M::I, M::V, M::D, M::R, M::O, M::L];
+const ROUTER_MODES: &[M] = &[M::R, M::O];
 
 #[rustfmt::skip]
 const CMDS: &[Cmd] = &[
@@ -204,6 +271,58 @@ const CMDS: &[Cmd] = &[
     Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("ip"), K("dhcp"), K("binding")], a: A::ShDhcp },
     Cmd { modes: &[M::P], roles: ALL, toks: &[K("show"), K("running-config")], a: A::ShRun },
     Cmd { modes: CFG, roles: ALL, toks: &[K("do"), Rest], a: A::Do },
+    // Árbol de expansión.
+    Cmd { modes: &[M::C], roles: SW, toks: &[K("spanning-tree"), K("mode"), Word], a: A::StpMode },
+    Cmd { modes: &[M::C], roles: SW, toks: &[K("spanning-tree"), K("priority"), Word], a: A::StpPrio },
+    Cmd { modes: &[M::C], roles: SW, toks: &[K("spanning-tree"), K("vlan"), Word, K("priority"), Word], a: A::StpVlanPrio },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("spanning-tree"), K("portfast")], a: A::Portfast },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("no"), K("spanning-tree"), K("portfast")], a: A::NoPortfast },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("spanning-tree"), K("cost"), Word], a: A::StpCost },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("spanning-tree"), K("port-priority"), Word], a: A::StpPortPrio },
+    Cmd { modes: EXEC, roles: SW, toks: &[K("show"), K("spanning-tree")], a: A::ShStp },
+    // RIP.
+    Cmd { modes: GLOBAL, roles: ROUTING, toks: &[K("router"), K("rip")], a: A::RouterRip },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("router"), K("rip")], a: A::NoRouterRip },
+    Cmd { modes: &[M::R], roles: ROUTING, toks: &[K("version"), Word], a: A::RipVersion },
+    Cmd { modes: &[M::R], roles: ROUTING, toks: &[K("network"), Ip], a: A::RipNetwork },
+    Cmd { modes: &[M::R], roles: ROUTING, toks: &[K("no"), K("network"), Ip], a: A::NoRipNetwork },
+    Cmd { modes: &[M::R], roles: ROUTING, toks: &[K("no"), K("auto-summary")], a: A::NoAutoSummary },
+    Cmd { modes: &[M::R], roles: ROUTING, toks: &[K("auto-summary")], a: A::AutoSummary },
+    Cmd { modes: ROUTER_MODES, roles: ROUTING, toks: &[K("passive-interface"), Iface], a: A::Passive },
+    Cmd { modes: ROUTER_MODES, roles: ROUTING, toks: &[K("no"), K("passive-interface"), Iface], a: A::NoPassive },
+    // OSPF.
+    Cmd { modes: GLOBAL, roles: ROUTING, toks: &[K("router"), K("ospf"), Word], a: A::RouterOspf },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("router"), K("ospf"), Word], a: A::NoRouterOspf },
+    Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("network"), Ip, Ip, K("area"), Word], a: A::OspfNetwork },
+    Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("no"), K("network"), Ip, Ip, K("area"), Word], a: A::NoOspfNetwork },
+    Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("router-id"), Ip], a: A::OspfRid },
+    Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("no"), K("router-id")], a: A::NoOspfRid },
+    Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("ip"), K("ospf"), K("cost"), Word], a: A::OspfCost },
+    Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("no"), K("ip"), K("ospf"), K("cost")], a: A::NoOspfCost },
+    // Listas de acceso.
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("access-list"), Word, Rest], a: A::AccessList },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("access-list"), Word], a: A::NoAccessList },
+    Cmd { modes: GLOBAL, roles: ROUTING, toks: &[K("ip"), K("access-list"), K("standard"), Word], a: A::IpAclStd },
+    Cmd { modes: GLOBAL, roles: ROUTING, toks: &[K("ip"), K("access-list"), K("extended"), Word], a: A::IpAclExt },
+    Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("ip"), K("access-list"), Word, Word], a: A::NoIpAcl },
+    Cmd { modes: &[M::L], roles: ROUTING, toks: &[K("permit"), Rest], a: A::AclPermit },
+    Cmd { modes: &[M::L], roles: ROUTING, toks: &[K("deny"), Rest], a: A::AclDeny },
+    Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("ip"), K("access-group"), Word, Word], a: A::AccessGroup },
+    Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("no"), K("ip"), K("access-group"), Word, Word], a: A::NoAccessGroup },
+    Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("access-lists")], a: A::ShAcl },
+    // NAT.
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ip"), K("nat"), K("inside")], a: A::NatInside },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ip"), K("nat"), K("outside")], a: A::NatOutside },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("no"), K("ip"), K("nat"), Word], a: A::NoNatSide },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("ip"), K("nat"), K("inside"), K("source"), K("static"), Rest], a: A::NatStatic },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ip"), K("nat"), K("inside"), K("source"), K("static"), Rest], a: A::NoNatStatic },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("ip"), K("nat"), K("inside"), K("source"), K("list"), Word, Rest], a: A::NatList },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ip"), K("nat"), K("inside"), K("source"), K("list"), Word], a: A::NoNatList },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("ip"), K("nat"), K("pool"), Word, Ip, Ip, Rest], a: A::NatPool },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ip"), K("nat"), K("pool"), Word], a: A::NoNatPool },
+    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("ip"), K("nat"), K("translations")], a: A::ShNat },
+    Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("ip"), K("protocols")], a: A::ShProtocols },
+    Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("ip"), K("ospf"), K("neighbor")], a: A::ShOspfNbr },
 ];
 
 // Tabla de ayuda: una línea por palabra clave.
@@ -285,7 +404,7 @@ fn kw_help(lang: Locale, kw: &str) -> &'static str {
         ),
         "dot1q" => tr(lang, "Etiqueta 802.1Q", "802.1Q tag"),
         "switchport" => tr(lang, "Modo del puerto de switch", "Switch port mode"),
-        "mode" => tr(lang, "Acceso o trunk", "Access or trunk"),
+        "mode" => tr(lang, "Modo de funcionamiento", "Operating mode"),
         "access" => tr(
             lang,
             "Puerto de acceso (una VLAN)",
@@ -328,6 +447,63 @@ fn kw_help(lang: Locale, kw: &str) -> &'static str {
             lang,
             "Ejecuta un comando de modo privilegiado",
             "Run a privileged-mode command",
+        ),
+        "spanning-tree" => tr(lang, "Árbol de expansión (STP)", "Spanning tree (STP)"),
+        "priority" => tr(
+            lang,
+            "Prioridad del puente (múltiplo de 4096)",
+            "Bridge priority (multiple of 4096)",
+        ),
+        "portfast" => tr(
+            lang,
+            "Puerto frontera: reenvía al momento",
+            "Edge port: forward at once",
+        ),
+        "cost" => tr(lang, "Coste del enlace", "Link cost"),
+        "port-priority" => tr(
+            lang,
+            "Prioridad del puerto (múltiplo de 16)",
+            "Port priority (multiple of 16)",
+        ),
+        "router" => tr(lang, "Protocolo de enrutamiento", "Routing protocol"),
+        "rip" => tr(lang, "RIP versión 2", "RIP version 2"),
+        "ospf" => tr(lang, "OSPF (área única)", "OSPF (single area)"),
+        "version" => tr(lang, "Versión del protocolo", "Protocol version"),
+        "auto-summary" => tr(lang, "Resumen por clase de red", "Classful summarization"),
+        "passive-interface" => tr(
+            lang,
+            "Escucha pero no anuncia",
+            "Listen but do not advertise",
+        ),
+        "router-id" => tr(lang, "Identificador del router", "Router identifier"),
+        "area" => tr(lang, "Área OSPF (solo 0)", "OSPF area (0 only)"),
+        "access-list" => tr(lang, "Lista de acceso", "Access list"),
+        "standard" => tr(lang, "Solo mira el origen", "Matches the source only"),
+        "extended" => tr(
+            lang,
+            "Protocolo, origen, destino y puertos",
+            "Protocol, source, destination and ports",
+        ),
+        "permit" => tr(lang, "Deja pasar", "Allow"),
+        "deny" => tr(lang, "Descarta", "Drop"),
+        "access-group" => tr(lang, "Aplica una lista de acceso", "Apply an access list"),
+        "nat" => tr(lang, "Traducción de direcciones", "Address translation"),
+        "inside" => tr(lang, "Lado interior", "Inside side"),
+        "outside" => tr(lang, "Lado exterior", "Outside side"),
+        "source" => tr(lang, "Traduce el origen", "Translate the source"),
+        "static" => tr(lang, "Traducción fija", "Fixed translation"),
+        "list" => tr(
+            lang,
+            "Traducción dinámica según una ACL",
+            "Dynamic translation by ACL",
+        ),
+        "translations" => tr(lang, "Tabla de traducciones", "Translation table"),
+        "protocols" => tr(lang, "Protocolos de enrutamiento", "Routing protocols"),
+        "neighbor" => tr(lang, "Vecinos", "Neighbors"),
+        "access-lists" => tr(
+            lang,
+            "Listas de acceso y contadores",
+            "Access lists and counters",
         ),
         _ => "",
     }
@@ -464,6 +640,9 @@ pub fn prompt(d: &DeviceRt) -> String {
         Mode::ConfigIf(_) => "(config-if)#",
         Mode::ConfigVlan(_) => "(config-vlan)#",
         Mode::DhcpPool(_) => "(dhcp-config)#",
+        Mode::RouterRip | Mode::RouterOspf(_) => "(config-router)#",
+        Mode::Acl(_, AclKind::Standard) => "(config-std-nacl)#",
+        Mode::Acl(_, AclKind::Extended) => "(config-ext-nacl)#",
     };
     format!("{}{suffix}", d.hostname())
 }
@@ -745,7 +924,12 @@ impl Core {
                 new_mode = match mode {
                     Mode::User | Mode::Privileged => Mode::User,
                     Mode::Config => Mode::Privileged,
-                    Mode::ConfigIf(_) | Mode::ConfigVlan(_) | Mode::DhcpPool(_) => Mode::Config,
+                    Mode::ConfigIf(_)
+                    | Mode::ConfigVlan(_)
+                    | Mode::DhcpPool(_)
+                    | Mode::RouterRip
+                    | Mode::RouterOspf(_)
+                    | Mode::Acl(..) => Mode::Config,
                 };
             }
             A::ConfT => {
@@ -785,6 +969,7 @@ impl Core {
                             shutdown: false,
                             ipv4: None,
                             helper_address: None,
+                            ..Default::default()
                         });
                         changed = true;
                     }
@@ -805,6 +990,7 @@ impl Core {
                         shutdown: false,
                         ipv4: None,
                         helper_address: None,
+                        ..Default::default()
                     });
                     cfg.vlan_interfaces.sort_by_key(|s| s.vlan);
                     changed = true;
@@ -1189,6 +1375,11 @@ impl Core {
                                 | A::ShDhcp
                                 | A::ShRun
                                 | A::Ping
+                                | A::ShStp
+                                | A::ShAcl
+                                | A::ShNat
+                                | A::ShProtocols
+                                | A::ShOspfNbr
                         ) =>
                     {
                         self.exec(dev, c.a, &sub);
@@ -1201,8 +1392,568 @@ impl Core {
                     }
                 }
             }
+            _ => {
+                let r = self.exec_phase3(&d, a, args, &mut cfg, &mode);
+                msg = r.0;
+                changed = r.1;
+                if let Some(m) = r.2 {
+                    new_mode = m;
+                }
+            }
         }
         self.finish_exec(dev, msg, changed.then_some(cfg), new_mode);
+    }
+
+    /// Órdenes de la Fase 3. Devuelve (mensaje, si cambió la configuración, modo nuevo).
+    #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+    fn exec_phase3(
+        &self,
+        d: &DeviceRt,
+        a: A,
+        args: &[String],
+        cfg: &mut DeviceConfig,
+        mode: &Mode,
+    ) -> (String, bool, Option<Mode>) {
+        let lang = self.lang;
+        let dev = d.id.as_str();
+        let arg = |i: usize| args.get(i).map_or("", String::as_str);
+        let err = |es: &'static str, en: &'static str| format!("% {}\n", tr(lang, es, en));
+        let target = match mode {
+            Mode::ConfigIf(t) => Some(t.clone()),
+            _ => None,
+        };
+        let mut msg = String::new();
+        let mut changed = false;
+        let mut new_mode = None;
+        match a {
+            A::StpMode => {
+                let m = match arg(0).to_ascii_lowercase().as_str() {
+                    "stp" | "pvst" | "ieee" => Some(StpMode::Stp),
+                    "rstp" | "rapid-pvst" | "rapid" => Some(StpMode::Rstp),
+                    _ => None,
+                };
+                if let Some(m) = m {
+                    cfg.stp.mode = m;
+                    changed = true;
+                } else {
+                    msg = err(
+                        "Modo no válido: stp o rapid-pvst.",
+                        "Invalid mode: stp or rapid-pvst.",
+                    );
+                }
+            }
+            A::StpPrio | A::StpVlanPrio => {
+                let v = if a == A::StpPrio { arg(0) } else { arg(1) };
+                match v.parse::<u16>() {
+                    Ok(p) if p <= 61_440 && p.is_multiple_of(4096) => {
+                        cfg.stp.priority = p;
+                        changed = true;
+                        if a == A::StpVlanPrio {
+                            msg = format!(
+                                "{}\n",
+                                tr(
+                                    lang,
+                                    "Nota: hay un solo árbol para todas las VLAN; la prioridad se aplica a todas.",
+                                    "Note: there is one tree for all VLANs; the priority applies to all of them."
+                                )
+                            );
+                        }
+                    }
+                    _ => {
+                        msg = err(
+                            "La prioridad va de 0 a 61440 en múltiplos de 4096.",
+                            "Priority ranges from 0 to 61440 in steps of 4096.",
+                        );
+                    }
+                }
+            }
+            A::Portfast | A::NoPortfast | A::StpCost | A::StpPortPrio => {
+                let Some(Target::Port(p)) = target else {
+                    return (
+                        err(
+                            "Este comando es para puertos físicos del switch.",
+                            "This command is for physical switch ports.",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                let c = port_cfg(cfg, d, p);
+                let sp = c.stp.get_or_insert_with(StpPortConfig::default);
+                match a {
+                    A::Portfast => sp.edge = true,
+                    A::NoPortfast => sp.edge = false,
+                    A::StpCost => match arg(0).parse::<u32>() {
+                        Ok(v) if (1..=200_000_000).contains(&v) => sp.cost = Some(v),
+                        _ => {
+                            return (
+                                err(
+                                    "Coste no válido (1-200000000).",
+                                    "Invalid cost (1-200000000).",
+                                ),
+                                false,
+                                None,
+                            );
+                        }
+                    },
+                    _ => match arg(0).parse::<u8>() {
+                        Ok(v) if v.is_multiple_of(16) => sp.priority = Some(v),
+                        _ => {
+                            return (
+                                err(
+                                    "Prioridad no válida: de 0 a 240 en múltiplos de 16.",
+                                    "Invalid priority: 0 to 240 in steps of 16.",
+                                ),
+                                false,
+                                None,
+                            );
+                        }
+                    },
+                }
+                if *sp == StpPortConfig::default() {
+                    c.stp = None;
+                }
+                changed = true;
+                if a == A::Portfast {
+                    msg = format!(
+                        "{}\n",
+                        tr(
+                            lang,
+                            "Aviso: usa portfast solo hacia equipos finales. Si llega una BPDU, el puerto vuelve a participar en el árbol.",
+                            "Warning: use portfast only towards end devices. If a BPDU arrives, the port rejoins the tree."
+                        )
+                    );
+                }
+            }
+            A::RouterRip => {
+                if cfg.rip.is_none() {
+                    cfg.rip = Some(RipConfig {
+                        networks: Vec::new(),
+                        passive_interfaces: Vec::new(),
+                    });
+                    changed = true;
+                }
+                new_mode = Some(Mode::RouterRip);
+            }
+            A::NoRouterRip => changed = cfg.rip.take().is_some(),
+            A::RipVersion => {
+                if arg(0) != "2" {
+                    msg = err(
+                        "Solo se admite RIP versión 2.",
+                        "Only RIP version 2 is supported.",
+                    );
+                }
+            }
+            A::RipNetwork | A::NoRipNetwork => {
+                let Some(ip) = parse_ipv4(arg(0)) else {
+                    return (msg, false, None);
+                };
+                let net = crate::routing::classful(ip).network.to_string();
+                if let Some(r) = cfg.rip.as_mut() {
+                    let had = r.networks.contains(&net);
+                    r.networks.retain(|n| n != &net);
+                    if a == A::RipNetwork {
+                        r.networks.push(net);
+                        r.networks.sort();
+                    }
+                    changed = had || a == A::RipNetwork;
+                }
+            }
+            A::AutoSummary => {
+                msg = err(
+                    "El resumen automático no está disponible: RIP anuncia siempre las subredes.",
+                    "Auto-summary is not available: RIP always advertises subnets.",
+                );
+            }
+            A::Passive | A::NoPassive => {
+                let Some(i) = d.resolve_l3(arg(0)) else {
+                    return (
+                        err(
+                            "Esa interfaz no tiene capa 3.",
+                            "That interface has no layer 3.",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                let name = d.l3[i].name.clone();
+                let list = match mode {
+                    Mode::RouterRip => cfg.rip.as_mut().map(|r| &mut r.passive_interfaces),
+                    Mode::RouterOspf(_) => cfg.ospf.as_mut().map(|o| &mut o.passive_interfaces),
+                    _ => None,
+                };
+                if let Some(l) = list {
+                    l.retain(|x| x != &name);
+                    if a == A::Passive {
+                        l.push(name);
+                        l.sort();
+                    }
+                    changed = true;
+                }
+            }
+            A::RouterOspf => {
+                let Some(pid) = arg(0).parse::<u16>().ok().filter(|p| *p >= 1) else {
+                    return (
+                        err(
+                            "Número de proceso no válido (1-65535).",
+                            "Invalid process number (1-65535).",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                match &cfg.ospf {
+                    Some(o) if o.process_id != pid => {
+                        return (
+                            err(
+                                "Ya hay un proceso OSPF con otro número; bórralo antes con «no router ospf N».",
+                                "Another OSPF process exists; remove it first with “no router ospf N”.",
+                            ),
+                            false,
+                            None,
+                        );
+                    }
+                    Some(_) => {}
+                    None => {
+                        cfg.ospf = Some(OspfConfig {
+                            process_id: pid,
+                            router_id: None,
+                            networks: Vec::new(),
+                            passive_interfaces: Vec::new(),
+                        });
+                        changed = true;
+                    }
+                }
+                new_mode = Some(Mode::RouterOspf(pid));
+            }
+            A::NoRouterOspf => {
+                if cfg
+                    .ospf
+                    .as_ref()
+                    .is_some_and(|o| o.process_id.to_string() == arg(0))
+                {
+                    cfg.ospf = None;
+                    changed = true;
+                } else {
+                    msg = err("No existe ese proceso OSPF.", "No such OSPF process.");
+                }
+            }
+            A::OspfNetwork | A::NoOspfNetwork => {
+                let area = arg(2);
+                if area != "0" && area != "0.0.0.0" {
+                    return (
+                        err(
+                            "Solo se admite el área 0 (backbone).",
+                            "Only area 0 (backbone) is supported.",
+                        ),
+                        false,
+                        None,
+                    );
+                }
+                let (Some(ip), Some(w)) = (parse_ipv4(arg(0)), parse_ipv4(arg(1))) else {
+                    return (msg, false, None);
+                };
+                let net = OspfNetwork {
+                    address: std::net::Ipv4Addr::from(u32::from(ip) & !u32::from(w)).to_string(),
+                    wildcard: w.to_string(),
+                    area: 0,
+                };
+                if let Some(o) = cfg.ospf.as_mut() {
+                    let had = o.networks.contains(&net);
+                    o.networks.retain(|n| n != &net);
+                    if a == A::OspfNetwork {
+                        o.networks.push(net);
+                    }
+                    changed = had || a == A::OspfNetwork;
+                }
+            }
+            A::OspfRid | A::NoOspfRid => {
+                if let Some(o) = cfg.ospf.as_mut() {
+                    o.router_id = (a == A::OspfRid).then(|| arg(0).to_owned());
+                    changed = true;
+                    msg = format!(
+                        "{}\n",
+                        tr(
+                            lang,
+                            "El proceso OSPF se reinicia con el identificador nuevo.",
+                            "The OSPF process restarts with the new router-id."
+                        )
+                    );
+                }
+            }
+            A::OspfCost | A::NoOspfCost => {
+                let Some(Target::Port(p)) = target else {
+                    return (
+                        err(
+                            "El coste OSPF se configura en interfaces físicas.",
+                            "The OSPF cost is set on physical interfaces.",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                let value = if a == A::OspfCost {
+                    match arg(0).parse::<u32>() {
+                        Ok(v) if (1..=65_535).contains(&v) => Some(v),
+                        _ => {
+                            return (
+                                err("Coste no válido (1-65535).", "Invalid cost (1-65535)."),
+                                false,
+                                None,
+                            );
+                        }
+                    }
+                } else {
+                    None
+                };
+                port_cfg(cfg, d, p).ospf_cost = value;
+                changed = true;
+            }
+            A::AccessList => {
+                let name = arg(0);
+                let Some(kind) = acl_number_kind(name) else {
+                    return (
+                        err(
+                            "Número de lista no válido: 1-99 estándar, 100-199 extendida.",
+                            "Invalid list number: 1-99 standard, 100-199 extended.",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                let words: Vec<&str> = arg(1).split_whitespace().collect();
+                match parse_acl_entry(kind, &words) {
+                    Ok(e) => {
+                        acl_push(cfg, name, kind, e);
+                        changed = true;
+                    }
+                    Err(w) => msg = invalid_at(lang, &w),
+                }
+            }
+            A::NoAccessList => {
+                let before = cfg.acls.len();
+                cfg.acls.retain(|x| x.name != arg(0));
+                changed = cfg.acls.len() != before;
+            }
+            A::IpAclStd | A::IpAclExt => {
+                let kind = if a == A::IpAclStd {
+                    AclKind::Standard
+                } else {
+                    AclKind::Extended
+                };
+                let name = arg(0).to_owned();
+                match cfg.acls.iter().find(|x| x.name == name) {
+                    Some(x) if x.kind != kind => {
+                        return (
+                            err(
+                                "Ya existe una lista con ese nombre de otro tipo.",
+                                "A list with that name and another type exists.",
+                            ),
+                            false,
+                            None,
+                        );
+                    }
+                    Some(_) => {}
+                    None => {
+                        if acl_number_kind(&name).is_some_and(|k| k != kind) {
+                            return (
+                                err(
+                                    "Ese número corresponde al otro tipo de lista.",
+                                    "That number belongs to the other list type.",
+                                ),
+                                false,
+                                None,
+                            );
+                        }
+                        cfg.acls.push(Acl {
+                            name: name.clone(),
+                            kind,
+                            entries: Vec::new(),
+                        });
+                        changed = true;
+                    }
+                }
+                new_mode = Some(Mode::Acl(name, kind));
+            }
+            A::NoIpAcl => {
+                let before = cfg.acls.len();
+                cfg.acls.retain(|x| x.name != arg(1));
+                changed = cfg.acls.len() != before;
+            }
+            A::AclPermit | A::AclDeny => {
+                let Mode::Acl(name, kind) = mode else {
+                    return (msg, false, None);
+                };
+                let mut words = vec![if a == A::AclPermit { "permit" } else { "deny" }];
+                words.extend(arg(0).split_whitespace());
+                match parse_acl_entry(*kind, &words) {
+                    Ok(e) => {
+                        acl_push(cfg, name, *kind, e);
+                        changed = true;
+                    }
+                    Err(w) => msg = invalid_at(lang, &w),
+                }
+            }
+            A::AccessGroup | A::NoAccessGroup => {
+                let inbound = match arg(1).to_ascii_lowercase().as_str() {
+                    "in" => true,
+                    "out" => false,
+                    _ => return (invalid_at(lang, arg(1)), false, None),
+                };
+                let value = (a == A::AccessGroup).then(|| arg(0).to_owned());
+                let slot = match &target {
+                    Some(Target::Port(p)) if !d.role.is_switch() => {
+                        let c = port_cfg(cfg, d, *p);
+                        Some(if inbound {
+                            &mut c.acl_in
+                        } else {
+                            &mut c.acl_out
+                        })
+                    }
+                    Some(Target::Sub(n)) => sub_cfg(cfg, n).map(|s| {
+                        if inbound {
+                            &mut s.acl_in
+                        } else {
+                            &mut s.acl_out
+                        }
+                    }),
+                    Some(Target::Svi(v)) => svi_cfg(cfg, *v).map(|s| {
+                        if inbound {
+                            &mut s.acl_in
+                        } else {
+                            &mut s.acl_out
+                        }
+                    }),
+                    _ => None,
+                };
+                if let Some(slot) = slot {
+                    *slot = value;
+                    changed = true;
+                } else {
+                    msg = err(
+                        "En un switch, la lista se aplica en una interfaz VLAN.",
+                        "On a switch, apply the list on a VLAN interface.",
+                    );
+                }
+            }
+            A::NatInside | A::NatOutside | A::NoNatSide => {
+                let value = match a {
+                    A::NatInside => Some(NatSide::Inside),
+                    A::NatOutside => Some(NatSide::Outside),
+                    _ => None,
+                };
+                match &target {
+                    Some(Target::Port(p)) => port_cfg(cfg, d, *p).nat = value,
+                    Some(Target::Sub(n)) => {
+                        if let Some(s) = sub_cfg(cfg, n) {
+                            s.nat = value;
+                        }
+                    }
+                    _ => return (msg, false, None),
+                }
+                changed = true;
+            }
+            A::NatStatic | A::NoNatStatic => {
+                let words: Vec<&str> = arg(0).split_whitespace().collect();
+                let Some(st) = parse_nat_static(&words) else {
+                    return (
+                        err(
+                            "Formato: [tcp|udp] local [puerto] global [puerto].",
+                            "Format: [tcp|udp] local [port] global [port].",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                let had = cfg.nat.statics.contains(&st);
+                cfg.nat.statics.retain(|x| x != &st);
+                if a == A::NatStatic {
+                    cfg.nat.statics.push(st);
+                }
+                changed = had || a == A::NatStatic;
+            }
+            A::NatList => {
+                let words: Vec<&str> = arg(1).split_whitespace().collect();
+                let Some((pool, iface, overload)) = parse_nat_list(&words) else {
+                    return (
+                        err(
+                            "Formato: list ACL {pool NOMBRE | interface IF} [overload].",
+                            "Format: list ACL {pool NAME | interface IF} [overload].",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                let iface = match iface {
+                    Some(i) => match d.resolve_l3(&i) {
+                        Some(x) => Some(d.l3[x].name.clone()),
+                        None => return (invalid_at(lang, &i), false, None),
+                    },
+                    None => None,
+                };
+                cfg.nat.dynamics.retain(|x| x.acl != arg(0));
+                cfg.nat.dynamics.push(NatDynamic {
+                    acl: arg(0).to_owned(),
+                    pool,
+                    interface: iface,
+                    overload,
+                });
+                changed = true;
+            }
+            A::NoNatList => {
+                let before = cfg.nat.dynamics.len();
+                cfg.nat.dynamics.retain(|x| x.acl != arg(0));
+                changed = cfg.nat.dynamics.len() != before;
+            }
+            A::NatPool => {
+                let words: Vec<&str> = arg(3).split_whitespace().collect();
+                let (Some(len), Some(s), Some(e)) = (
+                    parse_pool_mask(&words),
+                    parse_ipv4(arg(1)),
+                    parse_ipv4(arg(2)),
+                ) else {
+                    return (
+                        err(
+                            "Formato: pool NOMBRE inicio fin {netmask M | prefix-length N}.",
+                            "Format: pool NAME start end {netmask M | prefix-length N}.",
+                        ),
+                        false,
+                        None,
+                    );
+                };
+                if s > e {
+                    return (
+                        err(
+                            "La dirección inicial es mayor que la final.",
+                            "The start address is above the end address.",
+                        ),
+                        false,
+                        None,
+                    );
+                }
+                cfg.nat.pools.retain(|x| x.name != arg(0));
+                cfg.nat.pools.push(NatPool {
+                    name: arg(0).to_owned(),
+                    start: s.to_string(),
+                    end: e.to_string(),
+                    prefix_length: len,
+                });
+                changed = true;
+            }
+            A::NoNatPool => {
+                let before = cfg.nat.pools.len();
+                cfg.nat.pools.retain(|x| x.name != arg(0));
+                changed = cfg.nat.pools.len() != before;
+            }
+            A::ShStp => msg = self.show_stp(dev),
+            A::ShAcl => msg = self.show_access_lists(dev),
+            A::ShNat => msg = self.show_nat(dev),
+            A::ShProtocols => msg = self.show_protocols(dev),
+            A::ShOspfNbr => msg = self.show_ospf_neighbors(dev),
+            // `no auto-summary` ya es el comportamiento; el resto se atiende en `exec`.
+            _ => {}
+        }
+        (msg, changed, new_mode)
     }
 
     fn finish_exec(&mut self, dev: &str, msg: String, cfg: Option<DeviceConfig>, mode: Mode) {
@@ -1307,8 +2058,8 @@ impl Core {
             "{}\n\n",
             tr(
                 lang,
-                "Códigos: C - conectada, S - estática",
-                "Codes: C - connected, S - static"
+                "Códigos: C - conectada, S - estática, R - RIP, O - OSPF",
+                "Codes: C - connected, S - static, R - RIP, O - OSPF"
             )
         );
         if self.devices.get(dev).is_some_and(|d| !d.ip_routing) {
@@ -1332,6 +2083,13 @@ impl Core {
                 (None, Some(p)) if r.code == "C" => format!(
                     "{}, {p}",
                     tr(lang, "conectada directamente", "directly connected")
+                ),
+                (Some(nh), port) if r.code == "R" || r.code == "O" => format!(
+                    "[{}/{}] {} {nh}, {}",
+                    r.distance.unwrap_or(0),
+                    r.metric.unwrap_or(0),
+                    tr(lang, "vía", "via"),
+                    port.unwrap_or_default()
                 ),
                 (Some(nh), _) => format!("{} {nh}", tr(lang, "vía", "via")),
                 (None, Some(p)) => format!("{} {p}", tr(lang, "salida", "exit")),
@@ -1515,6 +2273,7 @@ impl Core {
         let cfg = d.config();
         let mut s = String::from("!\n");
         let _ = writeln!(s, "hostname {}\n!", cfg.hostname);
+        s.push_str(&run_global(cfg, d.role.is_switch()));
         if cfg.ip_routing && matches!(d.role, Role::Switch { l3: true }) {
             s.push_str("ip routing\n!\n");
         }
@@ -1584,6 +2343,15 @@ impl Core {
                     let _ = writeln!(s, " ip helper-address {h}");
                 }
             }
+            if let Some(c) = c {
+                s.push_str(&run_iface(
+                    c.acl_in.as_ref(),
+                    c.acl_out.as_ref(),
+                    c.nat,
+                    c.ospf_cost,
+                    c.stp.as_ref(),
+                ));
+            }
             s.push_str(if p.shutdown {
                 " shutdown\n"
             } else {
@@ -1600,6 +2368,13 @@ impl Core {
             if let Some(h) = &sub.helper_address {
                 let _ = writeln!(s, " ip helper-address {h}");
             }
+            s.push_str(&run_iface(
+                sub.acl_in.as_ref(),
+                sub.acl_out.as_ref(),
+                sub.nat,
+                None,
+                None,
+            ));
             if sub.shutdown {
                 s.push_str(" shutdown\n");
             }
@@ -1611,6 +2386,13 @@ impl Core {
             if let Some(h) = &svi.helper_address {
                 let _ = writeln!(s, " ip helper-address {h}");
             }
+            s.push_str(&run_iface(
+                svi.acl_in.as_ref(),
+                svi.acl_out.as_ref(),
+                svi.nat,
+                None,
+                None,
+            ));
             s.push_str(if svi.shutdown {
                 " shutdown\n"
             } else {
@@ -1636,9 +2418,35 @@ impl Core {
         if !cfg.static_routes.is_empty() {
             s.push_str("!\n");
         }
+        s.push_str(&run_tail(cfg));
         s.push_str("end\n");
         s
     }
+}
+
+/// Añade una entrada a una lista (la crea si no existe).
+fn acl_push(cfg: &mut DeviceConfig, name: &str, kind: AclKind, e: netsim_schema::AclEntry) {
+    if let Some(a) = cfg.acls.iter_mut().find(|a| a.name == name) {
+        a.entries.push(e);
+    } else {
+        cfg.acls.push(Acl {
+            name: name.to_owned(),
+            kind,
+            entries: vec![e],
+        });
+    }
+}
+
+fn invalid_at(lang: Locale, w: &str) -> String {
+    format!(
+        "% {} «{w}». {}\n",
+        tr(lang, "Entrada no válida en", "Invalid input at"),
+        tr(
+            lang,
+            "Escribe ? para ver las opciones.",
+            "Type ? to see the options."
+        ),
+    )
 }
 
 /// Completa la última palabra con las opciones dadas.

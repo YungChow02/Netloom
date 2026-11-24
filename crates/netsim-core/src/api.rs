@@ -59,6 +59,12 @@ pub struct LinkInfo {
     /// Motivo si está caído: "admin-down", "powered-off", "wrong-cable", "media-mismatch".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
+    /// Estado del árbol de expansión en cada extremo, si es un switch:
+    /// "forwarding", "learning", "listening", "blocking", "discarding".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stp_a: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stp_b: Option<&'static str>,
 }
 
 /// Un salto de una trama por un cable, para animar el sobre.
@@ -128,7 +134,7 @@ pub enum Out {
     /// La CLI cambió la configuración: la UI la incorpora al documento.
     ConfigChanged {
         device: String,
-        config: DeviceConfig,
+        config: Box<DeviceConfig>,
     },
     /// Estado completo tras retroceder en la línea de tiempo.
     Sync {
@@ -138,7 +144,8 @@ pub enum Out {
         links: Vec<LinkInfo>,
     },
     /// Resultado de una carga del navegador. Si falla, `error` es un código estable
-    /// ("dns-nx", "dns-timeout", "no-dns", "refused", "timeout", "no-route", "bad-url").
+    /// ("dns-nx", "dns-timeout", "no-dns", "refused", "prohibited", "timeout", "no-route",
+    /// "bad-url").
     Browser {
         device: String,
         url: String,
@@ -186,6 +193,11 @@ pub struct RouteRow {
     pub next_hop: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
+    /// Distancia administrativa (no en las conectadas).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distance: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metric: Option<u32>,
 }
 
 /// Tablas para el panel de inspección.
@@ -203,6 +215,98 @@ pub struct DeviceTables {
     pub dns: Option<String>,
     /// Concesiones del servidor DHCP.
     pub leases: Vec<LeaseRow>,
+    /// Árbol de expansión (solo switches).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stp: Option<StpTable>,
+    /// Proceso OSPF (si está configurado).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ospf: Option<OspfTable>,
+    /// Listas de acceso con sus contadores.
+    pub acls: Vec<AclView>,
+    /// Traducciones NAT.
+    pub nat: Vec<NatRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AclView {
+    pub name: String,
+    pub extended: bool,
+    pub entries: Vec<AclLine>,
+    /// Paquetes rechazados por el `deny` implícito.
+    pub implicit_matches: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AclLine {
+    pub text: String,
+    pub matches: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NatRow {
+    /// "icmp", "tcp", "udp" o nada en las traducciones sin puertos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<&'static str>,
+    pub inside_global: String,
+    pub inside_local: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<String>,
+    /// Estática (configurada).
+    pub fixed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OspfTable {
+    pub process_id: u16,
+    pub router_id: String,
+    pub neighbors: Vec<OspfNeighborRow>,
+    /// LSA en la base de datos.
+    pub lsas: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OspfNeighborRow {
+    pub router_id: String,
+    pub address: String,
+    pub iface: String,
+    /// "init" o "full".
+    pub state: &'static str,
+    /// "DR", "BDR", "DROTHER" o "-" en enlaces punto a punto.
+    pub role: &'static str,
+    /// Segundos que faltan para darlo por muerto.
+    pub dead_s: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StpTable {
+    /// "stp" o "rstp".
+    pub mode: &'static str,
+    pub bridge: String,
+    pub root: String,
+    pub is_root: bool,
+    pub root_cost: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root_port: Option<String>,
+    pub topology_changes: u32,
+    pub ports: Vec<StpPortRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StpPortRow {
+    pub port: String,
+    pub role: &'static str,
+    pub state: &'static str,
+    pub cost: u32,
+    /// Prioridad y número, "128.3".
+    pub id: String,
+    pub edge: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

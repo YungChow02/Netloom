@@ -4,8 +4,26 @@
  */
 import type { Device, DeviceConfig, Link } from "@netloom/schema-ts";
 
-export type Protocol = "arp" | "icmp" | "dhcp" | "dns" | "tcp" | "http";
-export const PROTOCOLS: Protocol[] = ["arp", "icmp", "dhcp", "dns", "tcp", "http"];
+export type Protocol = "arp" | "icmp" | "dhcp" | "dns" | "tcp" | "http" | "stp" | "rip" | "ospf";
+export const PROTOCOLS: Protocol[] = [
+  "arp",
+  "icmp",
+  "dhcp",
+  "dns",
+  "tcp",
+  "http",
+  "stp",
+  "rip",
+  "ospf",
+];
+/** Estado del árbol de expansión en un extremo de cable. */
+export type StpPortState =
+  | "forwarding"
+  | "learning"
+  | "listening"
+  | "blocking"
+  | "discarding"
+  | "disabled";
 export type LinkStatus = "up" | "down" | "negotiating";
 export type LinkDownReason =
   | "admin-down"
@@ -19,6 +37,9 @@ export interface LinkInfo {
   link: string;
   state: LinkStatus;
   reason?: LinkDownReason;
+  /** Estado STP de cada extremo si es un switch. */
+  stpA?: StpPortState;
+  stpB?: StpPortState;
 }
 
 export interface Hop {
@@ -73,6 +94,7 @@ export type BrowserError =
   | "dns-timeout"
   | "no-dns"
   | "refused"
+  | "prohibited"
   | "timeout"
   | "no-route"
   | "bad-url";
@@ -96,11 +118,61 @@ export interface Completion {
 export interface DeviceTables {
   macTable: { vlan: number; mac: string; port: string; ageS: number }[];
   arp: { ip: string; mac: string; port: string; ageS: number }[];
-  routes: { code: "C" | "S"; prefix: string; nextHop?: string; port?: string }[];
+  routes: {
+    code: "C" | "S" | "R" | "O";
+    prefix: string;
+    nextHop?: string;
+    port?: string;
+    distance?: number;
+    metric?: number;
+  }[];
   interfaces: { name: string; ip?: string; prefixLen?: number; dhcp: boolean; up: boolean }[];
   gateway?: string;
   dns?: string;
   leases: { ip: string; mac: string; pool: string }[];
+  stp?: {
+    mode: "stp" | "rstp";
+    bridge: string;
+    root: string;
+    isRoot: boolean;
+    rootCost: number;
+    rootPort?: string;
+    topologyChanges: number;
+    ports: {
+      port: string;
+      role: "root" | "designated" | "alternate" | "backup" | "disabled";
+      state: StpPortState;
+      cost: number;
+      id: string;
+      edge: boolean;
+    }[];
+  };
+  ospf?: {
+    processId: number;
+    routerId: string;
+    neighbors: {
+      routerId: string;
+      address: string;
+      iface: string;
+      state: "init" | "full";
+      role: string;
+      deadS: number;
+    }[];
+    lsas: number;
+  };
+  acls: {
+    name: string;
+    extended: boolean;
+    entries: { text: string; matches: number }[];
+    implicitMatches: number;
+  }[];
+  nat: {
+    protocol?: "icmp" | "tcp" | "udp";
+    insideGlobal: string;
+    insideLocal: string;
+    outside?: string;
+    fixed: boolean;
+  }[];
 }
 
 export type SimMode = "realtime" | "simulation";
