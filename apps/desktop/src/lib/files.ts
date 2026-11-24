@@ -24,12 +24,33 @@ export interface FileService {
   writeAutosave(contents: string, source: string | null): Promise<void>;
   readAutosave(): Promise<Autosave | null>;
   clearAutosave(): Promise<void>;
+  /** Guarda una imagen o PDF exportado; devuelve la ruta o null si se canceló. */
+  saveExport(
+    bytes: Uint8Array,
+    mime: string,
+    extension: string,
+    suggestedName: string,
+  ): Promise<string | null>;
 }
 
 export const FILE_EXTENSION = "nlt";
 
+function withExtension(name: string, ext: string): string {
+  return name.toLowerCase().endsWith(`.${ext}`) ? name : `${name}.${ext}`;
+}
+
 function ensureExtension(name: string): string {
-  return name.toLowerCase().endsWith(`.${FILE_EXTENSION}`) ? name : `${name}.${FILE_EXTENSION}`;
+  return withExtension(name, FILE_EXTENSION);
+}
+
+/** Descarga en el navegador. */
+function download(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 const tauriFiles: FileService = {
@@ -67,6 +88,17 @@ const tauriFiles: FileService = {
   async clearAutosave() {
     await invoke("autosave_clear");
   },
+  async saveExport(bytes, _mime, extension, suggestedName) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const chosen = await save({
+      defaultPath: withExtension(suggestedName, extension),
+      filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+    });
+    if (!chosen) return null;
+    const path = withExtension(chosen, extension);
+    await invoke("write_export", { path, contents: Array.from(bytes) });
+    return path;
+  },
 };
 
 const AUTOSAVE_KEY = "netloom.autosave";
@@ -102,12 +134,12 @@ const webFiles: FileService = {
   },
   async save(contents, path, suggestedName) {
     const name = ensureExtension(path ?? suggestedName);
-    const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    download(new Blob([contents], { type: "application/json" }), name);
+    return name;
+  },
+  async saveExport(bytes, mime, extension, suggestedName) {
+    const name = withExtension(suggestedName, extension);
+    download(new Blob([bytes as BlobPart], { type: mime }), name);
     return name;
   },
   async writeAutosave(contents, source) {

@@ -225,11 +225,325 @@ function aclNat() {
   return p;
 }
 
+// ---------------------------------------------------------------- laboratorios (Fase 4)
+
+const objective = (id, description, points, check) => ({ id, description, points, check });
+
+// Dos PC y un switch sin cables ni direcciones: el alumno monta la red y hace ping.
+function labLan() {
+  const { p, add } = base("Laboratorio: LAN básica", "p-lab-lan", "1ab001");
+  add("pc", "pc1", -220, 80);
+  add("switch-l2", "sw1", 0, -40);
+  add("pc", "pc2", 220, 80);
+  p.lab = {
+    title: "LAN básica",
+    instructions:
+      "Conecta PC1 y PC2 al switch SW1 con cables de cobre.\n\nDa a PC1 la dirección 192.168.1.10 y a PC2 la 192.168.1.20, las dos con máscara 255.255.255.0.\n\nCuando termines, pulsa Comprobar. Puedes comprobar tantas veces como quieras.",
+    objectives: [
+      objective("cable-pc1", "PC1 está conectado a SW1", 10, {
+        type: "linked",
+        a: "PC1",
+        b: "SW1",
+      }),
+      objective("cable-pc2", "PC2 está conectado a SW1", 10, {
+        type: "linked",
+        a: "PC2",
+        b: "SW1",
+      }),
+      objective("ip-pc1", "PC1 tiene la IP 192.168.1.10/24", 20, {
+        type: "interface-ip",
+        device: "PC1",
+        port: "eth0",
+        address: "192.168.1.10/24",
+      }),
+      objective("ip-pc2", "PC2 tiene la IP 192.168.1.20/24", 20, {
+        type: "interface-ip",
+        device: "PC2",
+        port: "eth0",
+        address: "192.168.1.20/24",
+      }),
+      objective("ping", "PC1 recibe respuesta a un ping hacia PC2", 40, {
+        type: "ping",
+        from: "PC1",
+        to: "PC2",
+      }),
+    ],
+  };
+  return p;
+}
+
+// El triángulo OSPF ya cableado y con direcciones, pero sin enrutamiento dinámico.
+function labOspf() {
+  const p = ospfTriangle();
+  p.meta = { ...p.meta, id: "p-lab-ospf", title: "Laboratorio: OSPF de área única" };
+  p.sim.seed = "1ab002";
+  for (const r of ["r1", "r2", "r3"]) delete p.devices[r].config.ospf;
+  p.lab = {
+    title: "OSPF de área única",
+    instructions:
+      "Los tres routers ya tienen direcciones, pero PC1 no llega a PC2 porque nadie anuncia las redes.\n\nActiva OSPF en R1, R2 y R3 (área 0) e incluye todas sus redes. Puedes hacerlo desde el inspector o con la consola: router ospf 1 y network <red> <comodín> area 0.\n\nPista: un comodín 0.0.0.255 cubre una red /24 y también las /30 de los enlaces entre routers.",
+    objectives: [
+      objective("r1-full", "R1 tiene dos vecinos OSPF en estado FULL", 20, {
+        type: "ospf-neighbors",
+        device: "R1",
+        min: 2,
+      }),
+      objective("r2-full", "R2 tiene dos vecinos OSPF en estado FULL", 10, {
+        type: "ospf-neighbors",
+        device: "R2",
+        min: 2,
+      }),
+      objective("r3-full", "R3 tiene dos vecinos OSPF en estado FULL", 10, {
+        type: "ospf-neighbors",
+        device: "R3",
+        min: 2,
+      }),
+      objective("route", "R2 aprende por OSPF la red 192.168.2.0/24", 20, {
+        type: "route",
+        device: "R2",
+        prefix: "192.168.2.0/24",
+        code: "O",
+      }),
+      objective("ping", "PC1 recibe respuesta a un ping hacia PC2", 40, {
+        type: "ping",
+        from: "PC1",
+        to: "PC2",
+      }),
+    ],
+  };
+  return p;
+}
+
+// La oficina con PAT pero sin la ACL: el alumno debe impedir que PC2 navegue.
+function labAcl() {
+  const p = aclNat();
+  p.meta = { ...p.meta, id: "p-lab-acl", title: "Laboratorio: ACL extendida" };
+  p.sim.seed = "1ab003";
+  const r1 = p.devices.r1;
+  r1.config.acls = r1.config.acls.filter((a) => a.name !== "110");
+  delete r1.config.interfaces["g0/0"].aclIn;
+  p.lab = {
+    title: "ACL extendida",
+    instructions:
+      "La oficina ya sale a Internet con PAT. La dirección pide que PC2 (192.168.1.11) no pueda navegar, pero que siga teniendo el resto de la red.\n\nEscribe en R1 una ACL extendida y aplícala a la interfaz que da a la oficina. Recuerda que al final de toda ACL hay un deny implícito.",
+    objectives: [
+      objective("pc1-web", "PC1 sigue abriendo http://203.0.113.10", 30, {
+        type: "web",
+        from: "PC1",
+        url: "http://203.0.113.10",
+        contains: "PAT",
+      }),
+      objective("pc2-web", "PC2 ya no puede abrir http://203.0.113.10", 40, {
+        type: "web-blocked",
+        from: "PC2",
+        url: "http://203.0.113.10",
+      }),
+      objective("pc2-ping", "PC2 sigue llegando por ping al servidor", 30, {
+        type: "ping",
+        from: "PC2",
+        to: "203.0.113.10",
+      }),
+    ],
+  };
+  return p;
+}
+
+// ---------------------------------------------------------------- Fase 5
+
+const v6 = (addresses, extra = {}) => ({
+  addresses: addresses.map(([address, prefixLength, eui64 = false]) => ({
+    address,
+    prefixLength,
+    eui64,
+  })),
+  autoconfig: false,
+  ...extra,
+});
+const slaac = () => ({ addresses: [], autoconfig: true });
+
+// PC1 — R1 (área 1) — R2 (ABR) — R3 (área 0) — PC2, en doble pila: OSPFv2 y OSPFv3 con
+// las mismas áreas; los PC se autoconfiguran con SLAAC.
+function ipv6MultiArea() {
+  const { p, add, link } = base("Fase 5: IPv6 y OSPF multiárea", "p-ipv6", "5eed51");
+  p.appVersion = "0.5.0";
+  const r1 = add("router", "r1", -200, -60);
+  const r2 = add("router", "r2", 0, -140);
+  const r3 = add("router", "r3", 200, -60);
+  const pc1 = add("pc", "pc1", -320, 100);
+  const pc2 = add("pc", "pc2", 320, 100);
+  const iface = (addr, len, v6cfg) => ({ ...up(addr, len), ipv6: v6cfg });
+  r1.config.interfaces["g0/0"] = iface("10.0.12.1", 30, v6([], { ospfArea: 1 }));
+  r1.config.interfaces["g0/2"] = iface(
+    "192.168.1.1",
+    24,
+    v6([["2001:db8:1::1", 64]], { ospfArea: 1 }),
+  );
+  r2.config.interfaces["g0/0"] = iface("10.0.12.2", 30, v6([], { ospfArea: 1 }));
+  r2.config.interfaces["g0/1"] = iface("10.0.23.1", 30, v6([], { ospfArea: 0 }));
+  r3.config.interfaces["g0/0"] = iface("10.0.23.2", 30, v6([], { ospfArea: 0 }));
+  r3.config.interfaces["g0/2"] = iface(
+    "192.168.3.1",
+    24,
+    v6([["2001:db8:3::1", 64]], { ospfArea: 0 }),
+  );
+  const ospf = (rid, nets) => ({
+    processId: 1,
+    routerId: rid,
+    networks: nets.map(([address, wildcard, area]) => ({ address, wildcard, area })),
+    passiveInterfaces: [],
+  });
+  r1.config.ospf = ospf("1.1.1.1", [
+    ["10.0.12.0", "0.0.0.3", 1],
+    ["192.168.1.0", "0.0.0.255", 1],
+  ]);
+  r2.config.ospf = ospf("2.2.2.2", [
+    ["10.0.12.0", "0.0.0.3", 1],
+    ["10.0.23.0", "0.0.0.3", 0],
+  ]);
+  r3.config.ospf = ospf("3.3.3.3", [
+    ["10.0.23.0", "0.0.0.3", 0],
+    ["192.168.3.0", "0.0.0.255", 0],
+  ]);
+  for (const r of [r1, r2, r3]) {
+    r.config.ipv6Routing = true;
+    r.config.ospfv3 = { processId: 1, passiveInterfaces: [] };
+  }
+  pc1.config.interfaces.eth0 = { ...up("192.168.1.10"), ipv6: slaac() };
+  pc1.config.defaultGateway = "192.168.1.1";
+  pc2.config.interfaces.eth0 = { ...up("192.168.3.10"), ipv6: v6([["2001:db8:3::10", 64]]) };
+  pc2.config.defaultGateway = "192.168.3.1";
+  pc2.config.ipv6Gateway = "2001:db8:3::1";
+  link("l1", "r1", "g0/0", "r2", "g0/0", "copper-cross");
+  link("l2", "r2", "g0/1", "r3", "g0/0", "copper-cross");
+  link("l3", "pc1", "eth0", "r1", "g0/2", "copper-cross");
+  link("l4", "pc2", "eth0", "r3", "g0/2", "copper-cross");
+  return p;
+}
+
+// Dos switches unidos por dos cables en un EtherChannel con LACP: el árbol de expansión ve
+// un solo enlace y no bloquea ninguno; si cae un cable, el otro sigue.
+function etherChannel() {
+  const { p, add, link } = base("Fase 5: EtherChannel con LACP", "p-lacp", "5eed52");
+  p.appVersion = "0.5.0";
+  const sw1 = add("switch-l2", "sw1", -120, -60);
+  const sw2 = add("switch-l2", "sw2", 120, -60);
+  const pc1 = add("pc", "pc1", -240, 100);
+  const pc2 = add("pc", "pc2", 240, 100);
+  sw1.config.stp = { mode: "rstp", priority: 4096 };
+  for (const [sw, mode] of [
+    [sw1, "active"],
+    [sw2, "passive"],
+  ]) {
+    for (const port of ["f0/23", "f0/24"]) {
+      sw.config.interfaces[port] = { shutdown: false, channelGroup: { group: 1, mode } };
+    }
+  }
+  pc1.config.interfaces.eth0 = up("10.0.0.11");
+  pc2.config.interfaces.eth0 = up("10.0.0.12");
+  link("l1", "sw1", "f0/23", "sw2", "f0/23", "copper-cross");
+  link("l2", "sw1", "f0/24", "sw2", "f0/24", "copper-cross");
+  link("l3", "pc1", "eth0", "sw1", "f0/1", "copper-straight");
+  link("l4", "pc2", "eth0", "sw2", "f0/1", "copper-straight");
+  return p;
+}
+
+// Un punto de acceso WPA2 en la LAN de un router con DHCP. Un portátil tiene la clave
+// buena y se asocia; el otro tiene una clave equivocada y se queda fuera.
+function wifi() {
+  const { p, add, link } = base("Fase 5: red inalámbrica WPA2", "p-wifi", "5eed53");
+  p.appVersion = "0.5.0";
+  const r1 = add("router", "r1", 0, -150);
+  add("switch-l2", "sw1", 0, -70);
+  const ap = add("ap", "ap1", -140, 10);
+  const nb1 = add("laptop", "nb1", -250, 90);
+  const nb2 = add("laptop", "nb2", -50, 100);
+  const srv = add("server", "srv1", 150, 10);
+  r1.config.interfaces["g0/0"] = up("192.168.10.1");
+  r1.config.dhcpExcluded = [{ start: "192.168.10.1", end: "192.168.10.20" }];
+  r1.config.dhcpPools = [
+    { name: "WIFI", network: "192.168.10.0/24", defaultRouter: "192.168.10.1" },
+  ];
+  ap.config.wireless = { ssid: "Aula", security: "wpa2-psk", passphrase: "netloom-aula" };
+  for (const [nb, key] of [
+    [nb1, "netloom-aula"],
+    [nb2, "clave-equivocada"],
+  ]) {
+    nb.config.wireless = { ssid: "Aula", security: "wpa2-psk", passphrase: key };
+    nb.config.interfaces.wlan0 = { shutdown: false, ipv4: { mode: "dhcp" } };
+  }
+  srv.config.interfaces.eth0 = up("192.168.10.5");
+  srv.config.defaultGateway = "192.168.10.1";
+  link("l1", "r1", "g0/0", "sw1", "f0/1", "copper-straight");
+  link("l2", "ap1", "eth0", "sw1", "f0/2", "copper-straight");
+  link("l3", "srv1", "eth0", "sw1", "f0/3", "copper-straight");
+  return p;
+}
+
+// Dos routers con IPv4 funcionando; R2 y PC2 ya tienen IPv6 y OSPFv3. El alumno activa IPv6
+// y OSPFv3 en R1 para que PC1 se autoconfigure con SLAAC y llegue hasta PC2.
+function labIpv6() {
+  const { p, add, link } = base("Laboratorio: IPv6 con SLAAC", "p-lab-ipv6", "5eed54");
+  p.appVersion = "0.5.0";
+  const r1 = add("router", "r1", -140, -80);
+  const r2 = add("router", "r2", 140, -80);
+  const pc1 = add("pc", "pc1", -260, 80);
+  const pc2 = add("pc", "pc2", 260, 80);
+  r1.config.interfaces["g0/0"] = up("10.0.0.1", 30);
+  r1.config.interfaces["g0/2"] = up("192.168.1.1");
+  r2.config.interfaces["g0/0"] = { ...up("10.0.0.2", 30), ipv6: v6([], { ospfArea: 0 }) };
+  r2.config.interfaces["g0/2"] = {
+    ...up("192.168.2.1"),
+    ipv6: v6([["2001:db8:2::1", 64]], { ospfArea: 0 }),
+  };
+  r2.config.ipv6Routing = true;
+  r2.config.ospfv3 = { processId: 1, passiveInterfaces: [] };
+  pc1.config.interfaces.eth0 = { ...up("192.168.1.10"), ipv6: slaac() };
+  pc1.config.defaultGateway = "192.168.1.1";
+  pc2.config.interfaces.eth0 = { ...up("192.168.2.10"), ipv6: v6([["2001:db8:2::10", 64]]) };
+  pc2.config.defaultGateway = "192.168.2.1";
+  pc2.config.ipv6Gateway = "2001:db8:2::1";
+  link("l1", "r1", "g0/0", "r2", "g0/0", "copper-cross");
+  link("l2", "pc1", "eth0", "r1", "g0/2", "copper-cross");
+  link("l3", "pc2", "eth0", "r2", "g0/2", "copper-cross");
+  p.lab = {
+    title: "IPv6 con SLAAC",
+    instructions:
+      "PC2 y R2 ya tienen IPv6, y R2 anuncia sus redes con OSPFv3 (proceso 1, área 0). Activa IPv6 en R1: ipv6 unicast-routing, la dirección 2001:db8:1::1/64 en g0/2 y OSPFv3 en sus dos interfaces. PC1 tiene SLAAC activado y se autoconfigurará en cuanto R1 anuncie el prefijo.\n\nPista: entre R1 y R2 basta con «ipv6 enable»; los routers se hablan con sus direcciones de enlace local.",
+    objectives: [
+      objective("o1", "PC1 obtiene una dirección en 2001:db8:1::/64", 30, {
+        type: "interface-ipv6",
+        device: "PC1",
+        port: "eth0",
+        prefix: "2001:db8:1::/64",
+      }),
+      objective("o2", "R1 tiene IPv6 en su LAN", 20, {
+        type: "interface-ipv6",
+        device: "R1",
+        port: "g0/2",
+        prefix: "2001:db8:1::/64",
+      }),
+      objective("o3", "PC1 hace ping a PC2 por IPv6", 50, {
+        type: "ping",
+        from: "PC1",
+        to: "2001:db8:2::10",
+      }),
+    ],
+  };
+  return p;
+}
+
 const examples = {
   "fase2-campus.nlt": campus(),
   "fase3-stp.nlt": stpTriangle(),
   "fase3-ospf.nlt": ospfTriangle(),
   "fase3-acl-nat.nlt": aclNat(),
+  "lab-lan.nlt": labLan(),
+  "lab-ospf.nlt": labOspf(),
+  "lab-acl.nlt": labAcl(),
+  "fase5-ipv6.nlt": ipv6MultiArea(),
+  "fase5-etherchannel.nlt": etherChannel(),
+  "fase5-wifi.nlt": wifi(),
+  "lab-ipv6.nlt": labIpv6(),
 };
 for (const [name, proj] of Object.entries(examples)) {
   writeFileSync(

@@ -1,13 +1,17 @@
 import {
   BugIcon,
   FileNewIcon,
+  FlagIcon,
   FolderIcon,
   GlobeIcon,
+  HelpIcon,
+  ImageIcon,
   LogoMark,
   MonitorIcon,
   MoonIcon,
   RedoIcon,
   SaveIcon,
+  SearchIcon,
   SunIcon,
   UndoIcon,
 } from "@netloom/design-system";
@@ -22,6 +26,7 @@ import { isLocale, type ThemePreference, usePrefs } from "../store/prefs.ts";
 import { useSim } from "../store/sim.ts";
 import { newDocument, openDocument, saveDocument } from "./documentActions.ts";
 import { control } from "./SimulationPanel.tsx";
+import { startTutorial } from "./tutorial.ts";
 
 const THEME_OPTIONS: {
   value: ThemePreference;
@@ -56,6 +61,7 @@ export function TopBar() {
   const filePath = useDocument((s) => s.filePath);
   const docTitle = useDocument((s) => s.doc.meta.title);
   const mode = useSim((s) => s.clock.mode);
+  const setOverlay = useEditor((s) => s.setOverlay);
   // Calculado con valores reactivos (React Compiler memoriza lo que no depende de ellos).
   const title = baseName(filePath) || docTitle || t("file.untitled");
 
@@ -117,6 +123,30 @@ export function TopBar() {
         >
           <SaveIcon size={18} />
         </button>
+        <button
+          type="button"
+          className="nl-button"
+          data-variant="ghost"
+          data-size="icon"
+          title={t("templates.open")}
+          aria-label={t("templates.open")}
+          onClick={() => setOverlay("templates")}
+          data-testid="open-templates"
+        >
+          <FlagIcon size={18} />
+        </button>
+        <button
+          type="button"
+          className="nl-button"
+          data-variant="ghost"
+          data-size="icon"
+          title={`${t("export.title")} (Ctrl+E)`}
+          aria-label={t("export.title")}
+          onClick={() => setOverlay("export")}
+          data-testid="open-export"
+        >
+          <ImageIcon size={18} />
+        </button>
         <span className="nl-topbar__sep" aria-hidden="true" />
         <button
           type="button"
@@ -164,6 +194,29 @@ export function TopBar() {
       </fieldset>
 
       <div className="nl-topbar__actions">
+        <button
+          type="button"
+          className="nl-button nl-topbar__search"
+          onClick={() => setOverlay("palette")}
+          aria-keyshortcuts="Control+K"
+          data-testid="open-palette"
+        >
+          <SearchIcon size={16} />
+          <span>{t("commands.open")}</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <button
+          type="button"
+          className="nl-button"
+          data-variant="ghost"
+          data-size="icon"
+          aria-label={t("tutorial.start")}
+          title={t("tutorial.start")}
+          onClick={() => startTutorial()}
+          data-testid="open-tutorial"
+        >
+          <HelpIcon size={18} />
+        </button>
         <fieldset className="nl-segmented">
           <legend className="nl-sr-only">{t("topbar.theme")}</legend>
           {THEME_OPTIONS.map(({ value, key, Icon }) => (

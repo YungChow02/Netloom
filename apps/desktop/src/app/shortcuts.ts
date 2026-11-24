@@ -3,6 +3,7 @@
  * campos de texto (que tienen su propio deshacer).
  */
 import { useDocument } from "../store/document.ts";
+import { useEditor } from "../store/editor.ts";
 import { newDocument, openDocument, saveDocument } from "./documentActions.ts";
 
 function isTextField(el: EventTarget | null): boolean {
@@ -16,6 +17,10 @@ function isTextField(el: EventTarget | null): boolean {
 }
 
 export function handleShortcut(e: KeyboardEvent): boolean {
+  if (e.key === "F1" && !e.ctrlKey && !e.altKey) {
+    useEditor.getState().setOverlay("shortcuts");
+    return true;
+  }
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
   const k = e.key.toLowerCase();
   if (k === "s") {
@@ -28,6 +33,15 @@ export function handleShortcut(e: KeyboardEvent): boolean {
   }
   if (k === "n") {
     void newDocument();
+    return true;
+  }
+  if (k === "k") {
+    const ed = useEditor.getState();
+    ed.setOverlay(ed.overlay === "palette" ? null : "palette");
+    return true;
+  }
+  if (k === "e") {
+    useEditor.getState().setOverlay("export");
     return true;
   }
   if (isTextField(e.target)) return false;

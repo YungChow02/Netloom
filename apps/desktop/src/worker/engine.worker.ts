@@ -10,7 +10,7 @@ import {
   type ToWorker,
 } from "../engine/protocol.ts";
 import { SimRunner } from "../engine/runner.ts";
-import type { Completion, DeviceTables } from "../engine/types.ts";
+import type { Completion, DeviceTables, LabReport } from "../engine/types.ts";
 import init, {
   Engine,
   engineVersion,
@@ -76,6 +76,10 @@ function handle(req: EngineRequest): EngineResult {
     case "tables": {
       const tables = JSON.parse(getEngine().engine.tables(req.device)) as DeviceTables | null;
       return { t: "tables", tables };
+    }
+    case "check-lab": {
+      const report = JSON.parse(getEngine().engine.checkLab(JSON.stringify(req.lab))) as LabReport;
+      return { t: "check-lab", report };
     }
   }
 }

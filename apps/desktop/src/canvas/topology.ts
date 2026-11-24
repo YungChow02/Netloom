@@ -7,7 +7,7 @@
 import { glyphFor, type ThemeName } from "@netloom/design-system";
 import type { Device, Link, ProjectFile } from "@netloom/schema-ts";
 import { BitmapText, Container, Graphics, Sprite } from "pixi.js";
-import type { LinkInfo } from "../engine/types.ts";
+import type { LinkInfo, WifiLink } from "../engine/types.ts";
 import { distToSegment, type Rect } from "./geometry.ts";
 import { type CanvasPalette, deviceTexture, TILE } from "./textures.ts";
 
@@ -43,6 +43,7 @@ export class TopologyView {
   private nodes = new Map<string, Node>();
   private doc: ProjectFile | null = null;
   private links: Record<string, LinkInfo> = {};
+  private wireless: WifiLink[] = [];
   private selection = new Set<string>();
   private selectedLink: string | null = null;
   private palette: CanvasPalette;
@@ -133,6 +134,12 @@ export class TopologyView {
   setLinkStates(links: Record<string, LinkInfo>): void {
     if (links === this.links) return;
     this.links = links;
+    this.redrawLinks();
+  }
+
+  setWireless(links: WifiLink[]): void {
+    if (links === this.wireless) return;
+    this.wireless = links;
     this.redrawLinks();
   }
 
@@ -233,6 +240,22 @@ export class TopologyView {
     if (fiber.length) lines.stroke({ width: 4, color: p.link, alpha: 0.6 });
     for (const [x1, y1, x2, y2] of serial) dashLine(lines, x1, y1, x2, y2, 3, 3);
     if (serial.length) lines.stroke({ width: 2.5, color: p.link, alpha: 0.9 });
+    // Radio: puntos finos del color del estado de la asociación.
+    for (const state of ["up", "negotiating", "down"] as const) {
+      let any = false;
+      for (const w of this.wireless) {
+        if (w.state !== state) continue;
+        const a = this.nodes.get(w.station)?.device.position;
+        const b = this.nodes.get(w.ap)?.device.position;
+        if (!a || !b) continue;
+        dashLine(lines, a.x, a.y, b.x, b.y, 2, 5);
+        any = true;
+      }
+      if (any) {
+        const color = state === "up" ? p.up : state === "negotiating" ? p.negotiating : p.down;
+        lines.stroke({ width: 2, color, alpha: 0.9 });
+      }
+    }
     if (selectedSeg) {
       const [x1, y1, x2, y2] = selectedSeg;
       lines.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: 4, color: p.accent, alpha: 0.9 });

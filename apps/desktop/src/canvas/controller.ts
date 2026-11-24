@@ -3,6 +3,8 @@
  * No toca React: escribe directamente en la cámara y avisa con `onChange`, para que la
  * interacción responda en el mismo frame.
  */
+
+import { useEditor } from "../store/editor.ts";
 import {
   type Camera,
   fitCamera,
@@ -207,6 +209,8 @@ export class CameraController {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Con dispositivos seleccionados las flechas los mueven (lo hace la interacción).
+    if (e.key.startsWith("Arrow") && useEditor.getState().selection.length > 0) return;
     const step = e.shiftKey ? KEY_PAN_PX * 4 : KEY_PAN_PX;
     switch (e.key) {
       case "ArrowLeft":

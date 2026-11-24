@@ -1,6 +1,6 @@
 {
   "format": "netloom-topology",
-  "schemaVersion": 3,
+  "schemaVersion": 5,
   "appVersion": "0.2.0",
   "meta": {
     "id": "p-campus",
@@ -44,6 +44,8 @@
         },
         "staticRoutes": [],
         "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
         "vlans": [],
         "subinterfaces": [],
         "vlanInterfaces": [],
@@ -80,6 +82,13 @@
           "media": "copper",
           "mac": "02:e2:96:e9:48:00",
           "speedMbps": 1000
+        },
+        {
+          "id": "wlan0",
+          "name": "wlan0",
+          "media": "wireless",
+          "mac": "02:e2:96:e9:48:01",
+          "speedMbps": 300
         }
       ],
       "config": {
@@ -90,10 +99,15 @@
             "ipv4": {
               "mode": "dhcp"
             }
+          },
+          "wlan0": {
+            "shutdown": false
           }
         },
         "staticRoutes": [],
         "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
         "vlans": [],
         "subinterfaces": [],
         "vlanInterfaces": [],
@@ -146,6 +160,8 @@
         },
         "staticRoutes": [],
         "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
         "vlans": [],
         "subinterfaces": [],
         "vlanInterfaces": [],
@@ -432,6 +448,8 @@
         },
         "staticRoutes": [],
         "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
         "vlans": [
           {
             "id": 10,
@@ -672,6 +690,8 @@
         },
         "staticRoutes": [],
         "ipRouting": true,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
         "vlans": [
           {
             "id": 10,

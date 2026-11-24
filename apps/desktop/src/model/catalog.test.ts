@@ -70,10 +70,27 @@ describe("catálogo", () => {
     expect(srv.config.httpPages[0]?.path).toBe("/");
     expect(srv.config.dhcpPools).toEqual([]);
     const nb = createDevice("laptop", "n", { x: 0, y: 0 }, []);
-    expect(nb.ports).toHaveLength(1);
+    // Fase 5: el portátil tiene también radio; sin red configurada no se asocia.
+    expect(nb.ports.map((p) => [p.id, p.media])).toEqual([
+      ["eth0", "copper"],
+      ["wlan0", "wireless"],
+    ]);
+    expect(nb.config.wireless).toBeUndefined();
     const l3 = createDevice("switch-l3", "m", { x: 0, y: 0 }, []);
     expect(l3.ports.filter((p) => p.media === "fiber").map((p) => p.id)).toEqual(["g0/1", "g0/2"]);
     expect(l3.config.ipRouting).toBe(false);
+  });
+
+  it("punto de acceso de la Fase 5", () => {
+    const ap = createDevice("ap", "a", { x: 0, y: 0 }, []);
+    expect(ap.name).toBe("AP1");
+    expect(ap.config.wireless).toEqual({ ssid: "Netloom", security: "open" });
+    expect(ap.config.interfaces["wlan0"]).toEqual({ shutdown: false });
+    expect(cablesForMedia("wireless")).toEqual([]);
+    // La radio nunca se elige para un cable.
+    const nb = createDevice("laptop", "n", { x: 0, y: 0 }, []);
+    expect(freePort(nb, usedPorts([]))).toBe("eth0");
+    expect(freePort(nb, new Set(["n|eth0"]))).toBeNull();
   });
 
   it("cables según el medio y elección de puertos", () => {
@@ -96,7 +113,7 @@ describe("catálogo", () => {
     expect(newId("d")).not.toBe(newId("d"));
     expect(newId("d")).toMatch(/^d-[0-9a-z]+$/);
     const p = newProject("es", "Sin título", "0.1.0");
-    expect(p.schemaVersion).toBe(3);
+    expect(p.schemaVersion).toBe(5);
     expect(p.meta.locale).toBe("es");
     expect(p.sim.seed).toMatch(/^[0-9a-f]+$/);
     expect(isPlaceable("router")).toBe(true);

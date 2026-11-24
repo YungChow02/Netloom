@@ -43,6 +43,11 @@ pub enum L3 {
     Ipv4(Ipv4),
     /// BPDU del árbol de expansión (LLC, sin IP).
     Bpdu(Bpdu),
+    Ipv6(crate::packet5::Ipv6),
+    /// LACPDU de un EtherChannel.
+    Lacp(crate::packet5::Lacpdu),
+    /// Gestión de 802.11 y EAPOL entre un cliente y su punto de acceso.
+    Wlan(crate::packet5::Wlan),
 }
 
 /// Identificador de puente: prioridad y MAC. Menor es mejor.
@@ -124,14 +129,23 @@ pub enum LsaLink {
     Router { id: Ipv4Addr, cost: u32 },
     /// Red a la que se llega por este router.
     Stub {
-        prefix: crate::addr::Prefix,
+        prefix: crate::addr6::NetPrefix,
         cost: u32,
     },
 }
 
-/// LSA de router (tipo 1): los enlaces de un router y su número de secuencia.
+/// Tipo de LSA: de router (1, dentro del área) o de resumen (3, lo que un router frontera
+/// de área anuncia de las demás áreas; aquí uno por router y área con todas sus redes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LsaKind {
+    Router,
+    Summary,
+}
+
+/// LSA: los enlaces de un router (o las redes que resume) y su número de secuencia.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lsa {
+    pub kind: LsaKind,
     pub router: Ipv4Addr,
     pub seq: u32,
     pub links: Vec<LsaLink>,
@@ -155,6 +169,8 @@ pub enum OspfBody {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ospf {
+    /// OSPFv3 (sobre IPv6).
+    pub v3: bool,
     pub router_id: Ipv4Addr,
     pub area: u32,
     pub body: OspfBody,
@@ -293,6 +309,10 @@ pub enum Protocol {
     Stp,
     Rip,
     Ospf,
+    Icmpv6,
+    Ndp,
+    Lacp,
+    Wlan,
 }
 
 /// Una capa del inspector. Las claves de campo son estables: la UI las traduce.
@@ -444,6 +464,13 @@ impl Frame {
                 IpPayload::Ospf(_) => Protocol::Ospf,
             },
             L3::Bpdu(_) => Protocol::Stp,
+            L3::Ipv6(ip) => match &ip.payload {
+                crate::packet5::Ip6Payload::Icmp6(i) if i.is_nd() => Protocol::Ndp,
+                crate::packet5::Ip6Payload::Icmp6(_) => Protocol::Icmpv6,
+                crate::packet5::Ip6Payload::Ospf(_) => Protocol::Ospf,
+            },
+            L3::Lacp(_) => Protocol::Lacp,
+            L3::Wlan(_) => Protocol::Wlan,
         }
     }
 
@@ -453,6 +480,11 @@ impl Frame {
             L3::Ipv4(_) => ETHERTYPE_IPV4,
             // 802.3 con LLC: el campo lleva la longitud de la BPDU.
             L3::Bpdu(b) => b.len(),
+            L3::Ipv6(_) => crate::packet5::ETHERTYPE_IPV6,
+            L3::Lacp(_) => crate::packet5::ETHERTYPE_SLOW,
+            L3::Wlan(w) if w.is_eapol() => crate::packet5::ETHERTYPE_EAPOL,
+            // Las tramas de gestión de 802.11 no llevan tipo: se muestra su longitud.
+            L3::Wlan(w) => w.len(),
         }
     }
 
@@ -462,6 +494,9 @@ impl Frame {
             L3::Arp(_) => 28,
             L3::Ipv4(ip) => 20u16.saturating_add(ip.payload.len()),
             L3::Bpdu(b) => b.len(),
+            L3::Ipv6(ip) => ip.len(),
+            L3::Lacp(_) => 110,
+            L3::Wlan(w) => w.len(),
         };
         let tag = if self.vlan.is_some() { 4 } else { 0 };
         (14u16 + tag)
@@ -481,15 +516,24 @@ impl Frame {
             eth.push(("vlanTag", format!("0x{TPID_8021Q:04x} · VLAN {v}")));
         }
         let llc = matches!(self.payload, L3::Bpdu(_));
+        let mgmt = matches!(&self.payload, L3::Wlan(w) if !w.is_eapol());
         if llc {
             eth.push(("etherType", format!("{} (802.3 LLC)", self.ethertype())));
+        } else if mgmt {
+            eth.push(("etherType", format!("{} (802.11)", self.ethertype())));
         } else {
             eth.push(("etherType", format!("0x{:04x}", self.ethertype())));
         }
         eth.push(("length", self.wire_len().to_string()));
         let mut out = vec![Layer {
             osi: 2,
-            name: if llc { "Ethernet 802.3" } else { "Ethernet II" },
+            name: if llc {
+                "Ethernet 802.3"
+            } else if mgmt {
+                "802.11 MAC"
+            } else {
+                "Ethernet II"
+            },
             fields: eth,
         }];
         match &self.payload {
@@ -511,6 +555,9 @@ impl Frame {
                 ],
             }),
             L3::Bpdu(b) => out.push(b.layer()),
+            L3::Ipv6(ip) => ip.layers(&mut out),
+            L3::Lacp(l) => out.push(l.layer()),
+            L3::Wlan(w) => out.push(w.layer()),
             L3::Ipv4(ip) => {
                 let proto = match ip.payload {
                     IpPayload::Icmp(_) => format!("{IPPROTO_ICMP} (ICMP)"),
@@ -585,15 +632,7 @@ impl IpPayload {
             Self::Icmp(i) => i.len(),
             Self::Udp(u) => 8u16.saturating_add(u.app.len()),
             Self::Tcp(t) => 20u16.saturating_add(t.app.as_ref().map_or(0, App::len)),
-            Self::Ospf(o) => match &o.body {
-                OspfBody::Hello { neighbors, .. } => {
-                    u16::try_from(44 + 4 * neighbors.len()).unwrap_or(u16::MAX)
-                }
-                OspfBody::Update { lsas } => {
-                    u16::try_from(28 + lsas.iter().map(|l| 24 + 12 * l.links.len()).sum::<usize>())
-                        .unwrap_or(u16::MAX)
-                }
-            },
+            Self::Ospf(o) => o.len(),
         }
     }
 }
@@ -660,7 +699,25 @@ impl Bpdu {
 }
 
 impl Ospf {
-    fn layer(&self) -> Layer {
+    pub(crate) fn len(&self) -> u16 {
+        match &self.body {
+            OspfBody::Hello { neighbors, .. } => {
+                u16::try_from(44 + 4 * neighbors.len()).unwrap_or(u16::MAX)
+            }
+            OspfBody::Update { lsas } => {
+                let per_link = if self.v3 { 24 } else { 12 };
+                u16::try_from(
+                    28 + lsas
+                        .iter()
+                        .map(|l| 24 + per_link * l.links.len())
+                        .sum::<usize>(),
+                )
+                .unwrap_or(u16::MAX)
+            }
+        }
+    }
+
+    pub(crate) fn layer(&self) -> Layer {
         let mut fields = vec![
             ("routerId", self.router_id.to_string()),
             ("ospfArea", self.area.to_string()),
@@ -690,7 +747,13 @@ impl Ospf {
                 fields.push((
                     "ospfLsas",
                     lsas.iter()
-                        .map(|l| format!("{} #{}", l.router, l.seq))
+                        .map(|l| {
+                            let kind = match l.kind {
+                                LsaKind::Router => "router",
+                                LsaKind::Summary => "summary",
+                            };
+                            format!("{kind} {} #{}", l.router, l.seq)
+                        })
                         .collect::<Vec<_>>()
                         .join(", "),
                 ));
@@ -698,7 +761,7 @@ impl Ospf {
         }
         Layer {
             osi: 3,
-            name: "OSPF",
+            name: if self.v3 { "OSPFv3" } else { "OSPF" },
             fields,
         }
     }

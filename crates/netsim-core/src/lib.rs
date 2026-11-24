@@ -9,14 +9,20 @@
 
 mod acl;
 pub mod addr;
+pub mod addr6;
 pub mod api;
 mod cli;
 mod cli_ext;
 mod core;
 mod device;
 mod engine;
+mod ipv6;
+pub mod lab;
+mod lacp;
 mod nat;
+mod ospf;
 pub mod packet;
+pub mod packet5;
 mod pcshell;
 mod rng;
 mod routing;
@@ -24,6 +30,7 @@ mod sched;
 mod services;
 mod stp;
 mod time;
+mod wifi;
 
 pub use api::{Command, Completion, DeviceTables, Out};
 pub use engine::{Engine, EngineError, LoadSummary};
@@ -48,3 +55,9 @@ mod tests_phase2;
 
 #[cfg(test)]
 mod tests_phase3;
+
+#[cfg(test)]
+mod tests_phase4;
+
+#[cfg(test)]
+mod tests_phase5;

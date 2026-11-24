@@ -4,15 +4,22 @@
  *   con guías magnéticas de alineación, doble clic para abrir la consola.
  * - Conectar: clic en origen y clic en destino; se eligen puertos libres y el cable.
  * Teclado (con el lienzo enfocado): Supr borra, Esc cancela, V/C cambian de herramienta,
- * Ctrl+A selecciona todo.
+ * Ctrl+A selecciona todo, «.» y «,» recorren los dispositivos, las flechas mueven la
+ * selección, Intro abre la consola, L abre el diálogo de conexión y «?» la ayuda.
  */
-import { connect, deleteElements, setPositions } from "../model/actions.ts";
+import { connect, deleteElements, nudge, setPositions } from "../model/actions.ts";
 import { useDocument } from "../store/document.ts";
 import { useEditor } from "../store/editor.ts";
-import { screenToWorld } from "./camera.ts";
+import { screenToWorld, worldToScreen } from "./camera.ts";
 import type { CameraController } from "./controller.ts";
 import { normRect, type Rect, snapToGuides } from "./geometry.ts";
 import type { TopologyView } from "./topology.ts";
+
+/** Paso de las flechas al mover dispositivos (con Mayús, el largo). */
+const NUDGE = 8;
+const NUDGE_FAR = 40;
+/** Margen (px) dentro del que un dispositivo se considera visible al recorrerlos con . y ,. */
+const REVEAL_MARGIN = 48;
 
 /** Distancia (en píxeles de pantalla) a la que una guía "atrae" al dispositivo. */
 export const SNAP_PX = 8;
@@ -227,6 +234,21 @@ export class Interaction {
     if (hit) useEditor.getState().openConsole(hit);
   };
 
+  /** Centra la vista en el dispositivo si está fuera de la pantalla. */
+  private reveal(id: string): void {
+    const d = useDocument.getState().doc.devices[id];
+    if (!d) return;
+    const c = this.host.controller;
+    const s = worldToScreen(c.camera, d.position.x, d.position.y);
+    const el = this.host.element;
+    const inside =
+      s.x > REVEAL_MARGIN &&
+      s.y > REVEAL_MARGIN &&
+      s.x < el.clientWidth - REVEAL_MARGIN &&
+      s.y < el.clientHeight - REVEAL_MARGIN;
+    if (!inside) c.centerOn(d.position.x, d.position.y);
+  }
+
   private readonly onKey = (e: KeyboardEvent) => {
     const editor = useEditor.getState();
     const mod = e.ctrlKey || e.metaKey;
@@ -247,6 +269,60 @@ export class Interaction {
       return;
     }
     if (mod || e.altKey) return;
+    const devices = Object.values(useDocument.getState().doc.devices);
+    if (e.key === "." || e.key === ",") {
+      // Recorre los dispositivos de izquierda a derecha y de arriba abajo.
+      e.preventDefault();
+      if (devices.length === 0) return;
+      const order = devices
+        .slice()
+        .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
+        .map((d) => d.id);
+      const cur = order.indexOf(editor.selection.at(-1) ?? "");
+      const step = e.key === "." ? 1 : -1;
+      const next =
+        cur === -1
+          ? step === 1
+            ? 0
+            : order.length - 1
+          : (cur + step + order.length) % order.length;
+      const id = order[next];
+      if (id) {
+        editor.select([id]);
+        this.reveal(id);
+      }
+      return;
+    }
+    if (e.key.startsWith("Arrow") && editor.selection.length > 0) {
+      e.preventDefault();
+      const d = e.shiftKey ? NUDGE_FAR : NUDGE;
+      const [dx, dy] =
+        e.key === "ArrowLeft"
+          ? [-d, 0]
+          : e.key === "ArrowRight"
+            ? [d, 0]
+            : e.key === "ArrowUp"
+              ? [0, -d]
+              : [0, d];
+      nudge(editor.selection, dx, dy);
+      return;
+    }
+    if (e.key === "Enter" && editor.selection.length === 1) {
+      e.preventDefault();
+      const id = editor.selection[0];
+      if (id) editor.openConsole(id);
+      return;
+    }
+    if ((e.key === "l" || e.key === "L") && devices.length >= 2) {
+      e.preventDefault();
+      editor.setOverlay("connect");
+      return;
+    }
+    if (e.key === "?") {
+      e.preventDefault();
+      editor.setOverlay("shortcuts");
+      return;
+    }
     if (e.key === "v" || e.key === "V") editor.setTool("select");
     if (e.key === "c" || e.key === "C") editor.setTool("connect");
   };

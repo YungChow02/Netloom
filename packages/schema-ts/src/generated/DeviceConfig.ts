@@ -7,12 +7,14 @@ import type { HttpPage } from "./HttpPage";
 import type { InterfaceConfig } from "./InterfaceConfig";
 import type { NatConfig } from "./NatConfig";
 import type { OspfConfig } from "./OspfConfig";
+import type { Ospfv3Config } from "./Ospfv3Config";
 import type { RipConfig } from "./RipConfig";
 import type { StaticRoute } from "./StaticRoute";
 import type { StpConfig } from "./StpConfig";
 import type { SubinterfaceConfig } from "./SubinterfaceConfig";
 import type { SviConfig } from "./SviConfig";
 import type { VlanConfig } from "./VlanConfig";
+import type { WirelessConfig } from "./WirelessConfig";
 
 export type DeviceConfig = { hostname: string, interfaces: { [key in string]: InterfaceConfig }, staticRoutes: Array<StaticRoute>, defaultGateway?: string, 
 /**
@@ -54,4 +56,24 @@ ospf?: OspfConfig,
 /**
  * Listas de control de acceso, en el orden en que se crearon.
  */
-acls: Array<Acl>, nat: NatConfig, };
+acls: Array<Acl>, nat: NatConfig, 
+/**
+ * Reenvío de IPv6 entre interfaces (`ipv6 unicast-routing`, Fase 5).
+ */
+ipv6Routing: boolean, 
+/**
+ * Rutas estáticas IPv6 (prefijo y siguiente salto en IPv6).
+ */
+ipv6Routes: Array<StaticRoute>, 
+/**
+ * Puerta de enlace IPv6 de un equipo final (si no, la que anuncie el router).
+ */
+ipv6Gateway?: string, 
+/**
+ * OSPFv3. `None` = desactivado.
+ */
+ospfv3?: Ospfv3Config, 
+/**
+ * Red inalámbrica: la que crea un punto de acceso o a la que se une un cliente.
+ */
+wireless?: WirelessConfig, };

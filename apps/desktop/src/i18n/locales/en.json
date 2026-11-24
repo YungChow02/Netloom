@@ -18,7 +18,7 @@
     }
   },
   "canvas": {
-    "label": "Topology canvas. Scroll to zoom, middle button or Space and drag to pan, arrow keys to move, Delete to remove.",
+    "label": "Topology canvas. Period (.) and comma (,) step through devices, arrows move the selection or the view, Enter opens the console, L connects, Delete removes and ? shows every shortcut.",
     "emptyTitle": "Your topology will appear here",
     "emptyHint": "Drag a PC, a switch or a router from the left. With the Cable tool (C), click two devices to join them.",
     "zoomIn": "Zoom in",
@@ -178,7 +178,11 @@
       "wrong-cable": "wrong cable type",
       "media-mismatch": "the cable does not fit those ports",
       "missing-device": "one end is missing",
-      "pending": "starting"
+      "pending": "starting",
+      "wireless-auto": "radio does not use a cable",
+      "wifi-auth-failed": "wrong key",
+      "wifi-security-mismatch": "security mismatch",
+      "wifi-no-ap": "no access point in range"
     }
   },
   "cable": {
@@ -221,7 +225,8 @@
     "console": "Console",
     "collapse": "Hide panel",
     "expand": "Show panel",
-    "browser": "Browser"
+    "browser": "Browser",
+    "lab": "Activity"
   },
   "file": {
     "untitled": "Untitled",
@@ -275,7 +280,11 @@
     "rip": "change RIP",
     "ospf": "change OSPF",
     "acl": "change ACL",
-    "nat": "change NAT"
+    "nat": "change NAT",
+    "lab": "edit activity",
+    "ipv6": "change IPv6",
+    "channel": "change EtherChannel",
+    "wireless": "change wireless network"
   },
   "field": {
     "dstMac": "Destination MAC",
@@ -418,7 +427,7 @@
     "ospf-hello-sent": "Sends an OSPF hello on {{0}}.",
     "ospf-lsu-sent": "Sends {{1}} LSAs on {{0}} (LS update).",
     "ospf-spf": "Runs SPF again: {{0}} OSPF routes.",
-    "ospf-area-mismatch": "Hello from area {{0}}: only area 0 is supported, drops it.",
+    "ospf-area-mismatch": "Hello from area {{0}}, but this interface is in area {{1}}: dropped.",
     "ospf-duplicate-rid": "A packet arrives with its own router ID ({{0}}): drops it.",
     "ospf-hello-mismatch": "The mask or timers in the hello from {{0}} don't match: no adjacency.",
     "ospf-new-neighbor": "New OSPF neighbor {{0}} on {{1}} (INIT).",
@@ -429,7 +438,44 @@
     "acl-denied": "ACL {{0}} ({{1}} on {{2}}) denies it: {{3}}. Notifies the source.",
     "nat-exhausted": "NAT has no free addresses for {{0}}: drops and notifies the source.",
     "nat-translate-in": "NAT: rewrites destination {{0}} to {{1}}.",
-    "nat-translate-out": "NAT: rewrites source {{0}} to {{1}}."
+    "nat-translate-out": "NAT: rewrites source {{0}} to {{1}}.",
+    "nd-ns-sent": "Asks for {{0}}'s MAC with a neighbor solicitation (attempt {{1}}).",
+    "nd-failed": "No one answers for {{0}}: drops the queued packets.",
+    "ipv6-off": "IPv6 is not enabled on this interface: dropped.",
+    "ipv6-link-local-scope": "{{0}} is link-local: it is not forwarded off the link.",
+    "ip6-forward": "Forwards to {{0}} via {{1}} (next hop {{2}}).",
+    "nd-ns-received": "Neighbor solicitation from {{0}} for one of its addresses.",
+    "nd-na-sent": "Replies with a neighbor advertisement: {{0}} is here.",
+    "nd-na-received": "Neighbor advertisement: learns {{0}}'s MAC.",
+    "nd-rs-received": "Router solicitation from {{0}}: replies with an advertisement.",
+    "nd-ra-ignored": "Router advertisement ignored: this interface does not autoconfigure.",
+    "nd-ra-received": "Router advertisement from {{0}}: prefixes {{1}}.",
+    "nd-ra-sent": "Advertises {{0}}'s prefixes (router advertisement).",
+    "nd-rs-sent": "Looks for routers on {{0}} (router solicitation).",
+    "lacp-sent": "Sends an LACPDU with its state.",
+    "lacp-timeout": "The partner has been silent for 90 s: leaves the EtherChannel.",
+    "lacp-ignored": "LACPDU on a port without EtherChannel: ignored.",
+    "lacp-mode-on": "This port bundles without LACP (“mode on”): ignores the LACPDU.",
+    "lacp-received": "LACPDU from system {{0}}.",
+    "lacp-bundled": "The port joins {{0}}.",
+    "lacp-suspended": "Port suspended in {{0}}: its configuration or partner does not match.",
+    "lacp-individual": "The port runs stand-alone: the partner does not negotiate {{0}}.",
+    "lacp-suspended-drop": "Suspended EtherChannel member: frame dropped.",
+    "ap-filter": "The destination is on the same side: the access point does not forward it.",
+    "ap-bridge": "The access point bridges it ({{0}} outputs).",
+    "wifi-assoc-request": "Asks to associate with the network.",
+    "wifi-unknown-station": "Frame from an unknown station: dropped.",
+    "wifi-security-mismatch": "Network security does not match (open versus WPA2).",
+    "wifi-assoc-refused": "Refuses the association.",
+    "wifi-assoc-received": "Association request received.",
+    "wifi-assoc-accepted": "Accepts the association.",
+    "wifi-eapol-sent": "Sends message {{0}} of the four-way handshake (EAPOL).",
+    "wifi-eapol-received": "Receives message {{0}} of the four-way handshake.",
+    "wifi-assoc-ok-4way": "Associated: the WPA2 four-way handshake starts.",
+    "wifi-associated": "Association complete: the radio link is up.",
+    "wifi-unexpected": "Unexpected management frame: dropped.",
+    "wifi-mic-failed": "The integrity code does not match: the key is different.",
+    "wifi-deauth-sent": "Removes the station (deauthentication)."
   },
   "browser": {
     "device": "Device",
@@ -519,5 +565,366 @@
     "addPool": "Add pool",
     "natTarget": "Translate to…",
     "addDynamic": "Add dynamic NAT"
+  },
+  "p5": {
+    "ipv6": "IPv6",
+    "ipv6Routing": "Route IPv6 (ipv6 unicast-routing)",
+    "ospfv3Enabled": "OSPFv3 (process 1)",
+    "neighborsFull_one": "{{count}} OSPFv3 neighbor in FULL",
+    "neighborsFull_other": "{{count}} OSPFv3 neighbors in FULL",
+    "abr": "area border router",
+    "address6": "IPv6 address/prefix",
+    "addAddress": "Add address",
+    "slaac": "Autoconfiguration (SLAAC)",
+    "ospfArea": "OSPFv3 area",
+    "noArea": "no OSPFv3",
+    "area": "Area",
+    "gateway6": "IPv6 gateway",
+    "fromRa": "advertised by the router",
+    "routes6": "IPv6 routes",
+    "ipOn": "Configured on {{port}}.",
+    "origin": {
+      "link-local": "link-local",
+      "manual": "manual",
+      "eui-64": "EUI-64",
+      "slaac": "SLAAC"
+    },
+    "errors": {
+      "bad-ipv6": "Not an IPv6 address.",
+      "bad-prefix": "The prefix is missing (/0 to /128).",
+      "link-local": "The link-local address is generated automatically.",
+      "multicast": "An interface cannot have a multicast address.",
+      "eui64": "EUI-64 needs a /64 prefix."
+    },
+    "etherchannel": "EtherChannel",
+    "channelPorts": "Ports",
+    "group": "Group (1-64)",
+    "mode": "Mode",
+    "channelMode": {
+      "active": "active (LACP, initiates)",
+      "passive": "passive (LACP, responds)",
+      "on": "on (no LACP)"
+    },
+    "addChannel": "Add to group",
+    "channelUp": "up",
+    "channelDown": "down",
+    "channelFlags": "P bundled · I stand-alone · s suspended · D down",
+    "wireless": "Wireless network",
+    "wirelessOn": "Join a wireless network",
+    "security": "Security",
+    "open": "Open",
+    "passphrase": "Key",
+    "passphraseHint": "Key (8 to 63 characters)",
+    "associated": "Associated with {{ap}}.",
+    "associating": "Associating…",
+    "notAssociated": "Not associated: {{reason}}.",
+    "noClients": "No associated clients."
+  },
+  "lab": {
+    "none": "This project has no activity. Start with a template lab or create your own with objectives that check themselves.",
+    "create": "Create activity",
+    "untitled": "Untitled activity",
+    "check": "Check",
+    "checking": "Checking…",
+    "edit": "Edit",
+    "editing": "Edit activity",
+    "done": "Done",
+    "remove": "Remove activity",
+    "progress": "Activity progress",
+    "score": "{{score}} of {{total}} points ({{pct}} %)",
+    "points_one": "{{count}} point",
+    "points_other": "{{count}} points",
+    "passed": "Done",
+    "failed": "Not done",
+    "pending": "Not checked",
+    "noObjectives": "No objectives yet.",
+    "titleLabel": "Title",
+    "instructions": "Instructions (separate paragraphs with a blank line)",
+    "description": "Description for the student",
+    "pointsLabel": "Points",
+    "checkType": "Check type",
+    "anyCode": "any source",
+    "moveUp": "Move objective up",
+    "moveDown": "Move objective down",
+    "removeGoal": "Remove objective",
+    "addGoal": "Add objective",
+    "type": {
+      "ping": "A ping gets through",
+      "blocked": "A ping must not get through",
+      "web": "A web page opens",
+      "web-blocked": "A web page must not open",
+      "linked": "Two devices are connected",
+      "interface-ip": "An interface has an IP",
+      "route": "A route exists",
+      "ospf-neighbors": "OSPF neighbors in FULL",
+      "stp-root": "A switch is the STP root",
+      "device-count": "There are enough devices",
+      "interface-ipv6": "An interface has IPv6 in a network",
+      "ether-channel": "An EtherChannel is bundled",
+      "wireless-associated": "A device is associated over wireless"
+    },
+    "field": {
+      "from": "From",
+      "to": "To (IP or name)",
+      "url": "Web address",
+      "contains": "Text that must appear (optional)",
+      "a": "Device A",
+      "b": "Device B",
+      "device": "Device",
+      "port": "Interface",
+      "address": "IP/prefix",
+      "prefix": "Network/prefix",
+      "code": "Route source",
+      "min": "Minimum",
+      "kind": "Device type",
+      "group": "Group",
+      "ap": "Access point (optional)"
+    },
+    "detail": {
+      "count": "There are {{0}} and {{1}} are needed.",
+      "no-link": "There is no cable between {{0}} and {{1}}.",
+      "no-device": "There is no device named {{0}}.",
+      "no-port": "{{0}} has no interface {{1}}.",
+      "bad-objective": "The objective is malformed ({{0}}). Tell whoever wrote the activity.",
+      "wrong-ip": "{{0}} {{1}} has {{2}}.",
+      "no-ip": "{{0}} has no IP address yet.",
+      "no-reply": "{{0}} gets no reply from {{1}}.",
+      "replied": "{{0}} still gets a reply from {{1}}.",
+      "cannot-ping": "{{0}} can't ping right now.",
+      "http-status": "The page answered with HTTP error {{0}}.",
+      "http-error": "The browser couldn't open the page ({{0}}).",
+      "text-missing": "The page opens but doesn't contain “{{0}}”.",
+      "web-opened": "{{0}} can still open {{1}}.",
+      "route": "Route {{0}} {{1}}.",
+      "no-route": "{{0}} has no route to {{1}} from that source.",
+      "neighbors": "{{0}} has {{1}} neighbors in FULL and {{2}} are needed.",
+      "not-root": "{{0}} is not the root: {{1}} is.",
+      "no-stp": "{{0}} is not a switch running spanning tree.",
+      "ipv6": "Address {{0}}.",
+      "no-ipv6": "{{0}} {{1}} has no address in {{2}}.",
+      "bundled": "{{0}} has {{2}} bundled ports in group {{1}} and needs {{3}}.",
+      "associated": "Associated with {{0}}.",
+      "wrong-ap": "{{0}} is associated with {{1}}, not the requested access point.",
+      "not-associated": "{{0}} is not associated ({{1}})."
+    }
+  },
+  "templates": {
+    "open": "Templates and labs",
+    "title": "Start from a template",
+    "labs": "Labs with objectives",
+    "examples": "Solved examples",
+    "items": {
+      "lab-lan": {
+        "title": "Basic LAN",
+        "desc": "Connect two PCs to a switch, give them addresses and ping. A good first lab."
+      },
+      "lab-ospf": {
+        "title": "Single-area OSPF",
+        "desc": "Three routers with addresses: enable OSPF so the PCs can reach each other."
+      },
+      "lab-acl": {
+        "title": "Extended ACL",
+        "desc": "Stop one PC from browsing without cutting it off from the rest of the network."
+      },
+      "campus": {
+        "title": "Campus with VLANs, DHCP, DNS and web",
+        "desc": "Two VLANs routed by a layer 3 switch with DHCP relay and a web server."
+      },
+      "stp": {
+        "title": "STP triangle",
+        "desc": "Three switches in a loop: see which port the tree blocks, then cut a cable."
+      },
+      "ospf": {
+        "title": "OSPF triangle",
+        "desc": "Three OSPF routers with a PC at each end."
+      },
+      "acl-nat": {
+        "title": "Office with ACL and NAT",
+        "desc": "PAT to the Internet and an ACL that stops PC2 from browsing."
+      },
+      "lab-ipv6": {
+        "title": "IPv6 with SLAAC",
+        "desc": "Enable IPv6 and OSPFv3 on a router so a PC configures itself and reaches the far end."
+      },
+      "ipv6": {
+        "title": "IPv6 and multi-area OSPF",
+        "desc": "Dual stack with OSPFv2 and OSPFv3 across two areas; one PC gets its address via SLAAC."
+      },
+      "etherchannel": {
+        "title": "EtherChannel with LACP",
+        "desc": "Two bundled cables between switches: spanning tree blocks neither and one can fail."
+      },
+      "wifi": {
+        "title": "WPA2 wireless network",
+        "desc": "An access point with WPA2: one laptop joins with the right key, the other stays out."
+      }
+    }
+  },
+  "export": {
+    "title": "Export image",
+    "format": "Format",
+    "formats": {
+      "png": "image for documents and slides",
+      "svg": "vector, edit and scale it without losing quality",
+      "pdf": "one page ready to print"
+    },
+    "theme": "Colors",
+    "scale": "Resolution",
+    "ports": "Show interface names",
+    "transparent": "Transparent background",
+    "empty": "The topology is empty: a blank canvas will be exported.",
+    "error": "Couldn't export. Try again.",
+    "working": "Exporting…",
+    "run": "Export"
+  },
+  "tutorial": {
+    "start": "Tutorial",
+    "progress": "Step {{n}} of {{total}}",
+    "close": "Close the tutorial",
+    "back": "Back",
+    "next": "Next",
+    "skip": "Skip this step",
+    "begin": "Start",
+    "notNow": "Not now",
+    "finish": "Finish",
+    "labs": "See labs",
+    "wellDone": "Done! Moving on to the next step…",
+    "steps": {
+      "welcome": {
+        "title": "Welcome to Netloom",
+        "body": "In a few minutes you'll build your first network: two PCs joined by a switch pinging each other. Each step checks itself as soon as you do it. You can close the tutorial at any time and come back from the Tutorial button."
+      },
+      "pc": {
+        "title": "Add a PC",
+        "body": "In the left column, drag “PC” onto the canvas or click it.",
+        "keys": "With the keyboard: Ctrl+K, type “add pc” and press Enter."
+      },
+      "switch": {
+        "title": "Add a switch",
+        "body": "A switch joins the devices of one local network. Add it the same way as the PC.",
+        "keys": "With the keyboard: Ctrl+K, type “add switch” and press Enter."
+      },
+      "pc2": {
+        "title": "Add a second PC",
+        "body": "We need another device to talk to.",
+        "keys": "With the keyboard: Ctrl+K, “add pc”, Enter."
+      },
+      "cable": {
+        "title": "Connect both PCs to the switch",
+        "body": "Pick the Cable tool (C key), then click a PC and then the switch. Repeat with the other PC. Netloom picks the port and the cable type.",
+        "keys": "With the keyboard: focus the canvas, press L, choose the PC and the switch and press Connect."
+      },
+      "ip": {
+        "title": "Give each PC an IP address",
+        "body": "Select a PC and, in the right panel, type the IP 192.168.1.10 (the 255.255.255.0 mask is already filled in) and press Apply. Give the other PC 192.168.1.11. Both must be in the same network.",
+        "keys": "With the keyboard: on the canvas, period (.) steps through devices; then Tab to the right panel."
+      },
+      "ping": {
+        "title": "Send a ping",
+        "body": "Double-click a PC to open its console and type “ping 192.168.1.11” (the other PC's IP). If you see “Reply from…”, your network works!",
+        "keys": "With the keyboard: select the PC with period (.) and press Enter to open the console."
+      },
+      "simulation": {
+        "title": "Watch the packets step by step",
+        "body": "At the top, switch to “Simulation” and ping again. You'll see each envelope travel along the cables and, in the bottom panel, what every device does with it.",
+        "keys": "With the keyboard: Ctrl+K, type “simulation” and press Enter."
+      },
+      "finish": {
+        "title": "You did it!",
+        "body": "You can now build a network, address it and test it. Carry on with a lab: its objectives grade themselves. Ctrl+K finds any action and ? shows the shortcuts."
+      }
+    }
+  },
+  "commands": {
+    "open": "Search actions",
+    "title": "Command palette",
+    "placeholder": "Type an action or a device name…",
+    "results": "Actions",
+    "none": "No action matches the search.",
+    "help": "↑ ↓ to choose, Enter to run, Esc to close.",
+    "saveAs": "Save as…",
+    "deleteSelection": "Delete selection",
+    "selectAll": "Select all",
+    "add": "Add {{device}}",
+    "selectDevice": "Select {{name}}",
+    "openConsole": "Open {{name}} console",
+    "realtime": "Realtime mode",
+    "simulation": "Simulation mode",
+    "showTab": "Show {{tab}}",
+    "checkLab": "Check the activity",
+    "focusCanvas": "Go to the canvas",
+    "theme": "Theme: {{theme}}",
+    "group": {
+      "file": "File",
+      "edit": "Edit",
+      "add": "Add device",
+      "devices": "Devices",
+      "sim": "Simulation and panels",
+      "view": "View and preferences",
+      "help": "Help"
+    }
+  },
+  "connect": {
+    "title": "Connect two devices",
+    "deviceA": "Device A",
+    "portA": "Interface on A",
+    "deviceB": "Device B",
+    "portB": "Interface on B",
+    "run": "Connect",
+    "noPorts": "No free interfaces",
+    "needTwo": "Add at least two devices to connect them.",
+    "hint": "Only free interfaces of the same type are listed. The cable is chosen for you.",
+    "media": {
+      "copper": "copper",
+      "fiber": "fiber",
+      "serial": "serial"
+    },
+    "error": {
+      "same-device": "Choose two different devices.",
+      "missing": "The device or interface no longer exists.",
+      "port-used": "That interface already has a cable.",
+      "media-mismatch": "Both interfaces must be the same type."
+    }
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "close": "Close",
+    "section": {
+      "general": "Anywhere in the app",
+      "canvas": "With the canvas focused",
+      "console": "In the console"
+    },
+    "key": {
+      "shift": "Shift",
+      "enter": "Enter",
+      "del": "Delete",
+      "space": "Space"
+    },
+    "items": {
+      "palette": "Search any action",
+      "new": "New project",
+      "open": "Open project",
+      "save": "Save",
+      "export": "Export image",
+      "undo": "Undo",
+      "redo": "Redo",
+      "help": "Show this help",
+      "cycle": "Select the next or previous device",
+      "move": "Move the selection (with nothing selected, move the view)",
+      "moveFar": "Move further",
+      "console": "Open the selected device's console",
+      "connect": "Connect two devices by choosing interfaces",
+      "delete": "Delete the selection",
+      "selectAll": "Select all",
+      "deselect": "Clear the selection or cancel",
+      "tools": "Select or Cable tool",
+      "zoom": "Zoom in, zoom out or fit to view",
+      "pan": "Hold and drag to pan",
+      "shortcuts": "Show this help",
+      "complete": "Complete the command",
+      "inlineHelp": "Help for the current command",
+      "history": "Previous commands",
+      "interrupt": "Interrupt (a ping, for example)"
+    }
   }
 }

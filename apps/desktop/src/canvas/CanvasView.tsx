@@ -28,6 +28,7 @@ function bindScene(scene: SceneHandle): () => void {
   const ed = useEditor.getState();
   scene.setSelection(ed.selection, ed.selectedLink);
   scene.setLinkStates(useSim.getState().links);
+  scene.setWireless(useSim.getState().wireless);
 
   const now = () => {
     const s = useSim.getState();
@@ -52,6 +53,7 @@ function bindScene(scene: SceneHandle): () => void {
     }),
     useSim.subscribe((s, prev) => {
       if (s.links !== prev.links) scene.setLinkStates(s.links);
+      if (s.wireless !== prev.wireless) scene.setWireless(s.wireless);
       if (s.hops !== prev.hops || s.clock.mode !== prev.clock.mode) pushHops();
     }),
   ];

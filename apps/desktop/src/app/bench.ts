@@ -6,6 +6,7 @@
 import type { Link, ProjectFile } from "@netloom/schema-ts";
 import { createDevice, newProject } from "../model/catalog.ts";
 import { APP_VERSION, useDocument } from "../store/document.ts";
+import { useEditor } from "../store/editor.ts";
 
 export function benchmarkProject(cols = 25, rows = 20): ProjectFile {
   const p = newProject("es", "benchmark", APP_VERSION);
@@ -53,6 +54,8 @@ export interface NetloomHooks {
   loadBenchmark(): { devices: number; links: number };
   /** Documento actual (solo lectura). */
   doc(): ProjectFile;
+  /** Dispositivos seleccionados. */
+  selection(): string[];
   /** Convierte coordenadas de mundo a coordenadas de cliente (píxeles de la ventana). */
   worldToClient?: (x: number, y: number) => { x: number; y: number };
 }
@@ -66,6 +69,7 @@ declare global {
 export function installBenchmarkHook(): void {
   window.__netloom = {
     doc: () => useDocument.getState().doc,
+    selection: () => useEditor.getState().selection,
     loadBenchmark() {
       const p = benchmarkProject();
       useDocument.getState().replace(p, null);

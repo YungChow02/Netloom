@@ -135,6 +135,7 @@ export const PcGlyph = (p: IconProps) => <Glyph {...p} glyph="pc" />;
 export const LaptopGlyph = (p: IconProps) => <Glyph {...p} glyph="laptop" />;
 export const ServerGlyph = (p: IconProps) => <Glyph {...p} glyph="server" />;
 export const MlSwitchGlyph = (p: IconProps) => <Glyph {...p} glyph="mlswitch" />;
+export const ApGlyph = (p: IconProps) => <Glyph {...p} glyph="ap" />;
 
 /** Glifo de cualquier tipo de dispositivo del documento. */
 export const DeviceGlyph = ({ kind, ...p }: IconProps & { kind: string }) => (
@@ -250,5 +251,46 @@ export const CheckIcon = (p: IconProps) => (
 export const ChevronDownIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
+export const FlagIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5.5 21V4M5.5 4.5h11l-2 4 2 4h-11" />
+  </Icon>
+);
+
+export const ImageIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <circle cx="9" cy="10" r="1.75" />
+    <path d="m20.5 16-5-5-9 8.5" />
+  </Icon>
+);
+
+export const SearchIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m20 20-4.4-4.4" />
+  </Icon>
+);
+
+export const HelpIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6" />
+    <circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const CircleIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="7.5" />
+  </Icon>
+);
+
+export const ArrowUpIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
   </Icon>
 );

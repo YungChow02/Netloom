@@ -14,6 +14,8 @@ use netsim_schema::{
     StpPortConfig, SubinterfaceConfig, SviConfig, SwitchportConfig, SwitchportMode, VlanConfig,
 };
 
+mod phase5;
+
 use crate::cli_ext::{
     acl_number_kind, parse_acl_entry, parse_nat_list, parse_nat_static, parse_pool_mask,
     run_global, run_iface, run_tail,
@@ -47,6 +49,8 @@ pub enum Mode {
     DhcpPool(String),
     RouterRip,
     RouterOspf(u16),
+    /// `ipv6 router ospf N`.
+    RouterOspf6(u16),
     /// Lista de acceso con nombre (`ip access-list standard|extended NOMBRE`).
     Acl(String, AclKind),
 }
@@ -63,6 +67,8 @@ enum M {
     R,
     /// `router ospf N`
     O,
+    /// `ipv6 router ospf N`
+    O6,
     /// Lista de acceso con nombre.
     L,
 }
@@ -78,6 +84,7 @@ impl M {
             Mode::DhcpPool(_) => Self::D,
             Mode::RouterRip => Self::R,
             Mode::RouterOspf(_) => Self::O,
+            Mode::RouterOspf6(_) => Self::O6,
             Mode::Acl(..) => Self::L,
         }
     }
@@ -88,6 +95,10 @@ enum T {
     K(&'static str),
     Ip,
     Mask,
+    /// Dirección IPv6.
+    Ip6,
+    /// Dirección IPv6 con longitud (`2001:db8::1/64`).
+    Ip6Len,
     Iface,
     /// Número de VLAN (1-4094).
     Vlan,
@@ -195,6 +206,29 @@ enum A {
     ShNat,
     ShProtocols,
     ShOspfNbr,
+    // Fase 5.
+    Ping6,
+    Ipv6Routing,
+    NoIpv6Routing,
+    Ipv6RouteNh,
+    NoIpv6RouteNh,
+    Ipv6Router,
+    NoIpv6Router,
+    Ipv6Addr,
+    Ipv6AddrEui,
+    NoIpv6Addr,
+    Ipv6Autoconfig,
+    Ipv6Enable,
+    NoIpv6Enable,
+    Ipv6OspfArea,
+    NoIpv6OspfArea,
+    ChannelGroup,
+    NoChannelGroup,
+    ShIpv6IntBr,
+    ShIpv6Route,
+    ShIpv6Nbr,
+    ShIpv6OspfNbr,
+    ShEtherchannel,
 }
 
 const ROUTER: u8 = 1;
@@ -211,13 +245,14 @@ struct Cmd {
     a: A,
 }
 
-use T::{Iface, Ip, K, Mask, Rest, Vlan, Word};
+use T::{Iface, Ip, Ip6, Ip6Len, K, Mask, Rest, Vlan, Word};
 
-const ANY: &[M] = &[M::U, M::P, M::C, M::I, M::V, M::D, M::R, M::O, M::L];
+const ANY: &[M] = &[M::U, M::P, M::C, M::I, M::V, M::D, M::R, M::O, M::O6, M::L];
 const EXEC: &[M] = &[M::U, M::P];
-const CFG: &[M] = &[M::C, M::I, M::V, M::D, M::R, M::O, M::L];
-const GLOBAL: &[M] = &[M::C, M::I, M::V, M::D, M::R, M::O, M::L];
-const ROUTER_MODES: &[M] = &[M::R, M::O];
+const CFG: &[M] = &[M::C, M::I, M::V, M::D, M::R, M::O, M::O6, M::L];
+const GLOBAL: &[M] = &[M::C, M::I, M::V, M::D, M::R, M::O, M::O6, M::L];
+const ROUTER_MODES: &[M] = &[M::R, M::O, M::O6];
+const OSPF_MODES: &[M] = &[M::O, M::O6];
 
 #[rustfmt::skip]
 const CMDS: &[Cmd] = &[
@@ -295,8 +330,8 @@ const CMDS: &[Cmd] = &[
     Cmd { modes: &[M::C], roles: ROUTING, toks: &[K("no"), K("router"), K("ospf"), Word], a: A::NoRouterOspf },
     Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("network"), Ip, Ip, K("area"), Word], a: A::OspfNetwork },
     Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("no"), K("network"), Ip, Ip, K("area"), Word], a: A::NoOspfNetwork },
-    Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("router-id"), Ip], a: A::OspfRid },
-    Cmd { modes: &[M::O], roles: ROUTING, toks: &[K("no"), K("router-id")], a: A::NoOspfRid },
+    Cmd { modes: OSPF_MODES, roles: ROUTING, toks: &[K("router-id"), Ip], a: A::OspfRid },
+    Cmd { modes: OSPF_MODES, roles: ROUTING, toks: &[K("no"), K("router-id")], a: A::NoOspfRid },
     Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("ip"), K("ospf"), K("cost"), Word], a: A::OspfCost },
     Cmd { modes: &[M::I], roles: ROUTING, toks: &[K("no"), K("ip"), K("ospf"), K("cost")], a: A::NoOspfCost },
     // Listas de acceso.
@@ -323,6 +358,30 @@ const CMDS: &[Cmd] = &[
     Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("ip"), K("nat"), K("translations")], a: A::ShNat },
     Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("ip"), K("protocols")], a: A::ShProtocols },
     Cmd { modes: EXEC, roles: ROUTING, toks: &[K("show"), K("ip"), K("ospf"), K("neighbor")], a: A::ShOspfNbr },
+    // IPv6 (solo routers).
+    Cmd { modes: EXEC, roles: ALL, toks: &[K("ping"), Ip6], a: A::Ping6 },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("ipv6"), K("unicast-routing")], a: A::Ipv6Routing },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ipv6"), K("unicast-routing")], a: A::NoIpv6Routing },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("ipv6"), K("route"), Ip6Len, Ip6], a: A::Ipv6RouteNh },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ipv6"), K("route"), Ip6Len, Ip6], a: A::NoIpv6RouteNh },
+    Cmd { modes: GLOBAL, roles: ROUTER, toks: &[K("ipv6"), K("router"), K("ospf"), Word], a: A::Ipv6Router },
+    Cmd { modes: &[M::C], roles: ROUTER, toks: &[K("no"), K("ipv6"), K("router"), K("ospf"), Word], a: A::NoIpv6Router },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ipv6"), K("address"), Ip6Len], a: A::Ipv6Addr },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ipv6"), K("address"), Ip6Len, K("eui-64")], a: A::Ipv6AddrEui },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ipv6"), K("address"), K("autoconfig")], a: A::Ipv6Autoconfig },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("no"), K("ipv6"), K("address")], a: A::NoIpv6Addr },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ipv6"), K("enable")], a: A::Ipv6Enable },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("no"), K("ipv6"), K("enable")], a: A::NoIpv6Enable },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("ipv6"), K("ospf"), Word, K("area"), Word], a: A::Ipv6OspfArea },
+    Cmd { modes: &[M::I], roles: ROUTER, toks: &[K("no"), K("ipv6"), K("ospf"), Word, K("area"), Word], a: A::NoIpv6OspfArea },
+    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("ipv6"), K("interface"), K("brief")], a: A::ShIpv6IntBr },
+    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("ipv6"), K("route")], a: A::ShIpv6Route },
+    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("ipv6"), K("neighbors")], a: A::ShIpv6Nbr },
+    Cmd { modes: EXEC, roles: ROUTER, toks: &[K("show"), K("ipv6"), K("ospf"), K("neighbor")], a: A::ShIpv6OspfNbr },
+    // EtherChannel (switches).
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("channel-group"), Word, K("mode"), Word], a: A::ChannelGroup },
+    Cmd { modes: &[M::I], roles: SW, toks: &[K("no"), K("channel-group")], a: A::NoChannelGroup },
+    Cmd { modes: EXEC, roles: SW, toks: &[K("show"), K("etherchannel"), K("summary")], a: A::ShEtherchannel },
 ];
 
 // Tabla de ayuda: una línea por palabra clave.
@@ -476,7 +535,27 @@ fn kw_help(lang: Locale, kw: &str) -> &'static str {
             "Listen but do not advertise",
         ),
         "router-id" => tr(lang, "Identificador del router", "Router identifier"),
-        "area" => tr(lang, "Área OSPF (solo 0)", "OSPF area (0 only)"),
+        "area" => tr(lang, "Área OSPF (0 = troncal)", "OSPF area (0 = backbone)"),
+        "ipv6" => tr(lang, "Configuración IPv6", "IPv6 configuration"),
+        "unicast-routing" => tr(lang, "Enruta paquetes IPv6", "Route IPv6 packets"),
+        "eui-64" => tr(
+            lang,
+            "Completa la dirección con la MAC (EUI-64)",
+            "Complete the address from the MAC (EUI-64)",
+        ),
+        "autoconfig" => tr(
+            lang,
+            "Toma la dirección de los anuncios del router (SLAAC)",
+            "Take the address from router advertisements (SLAAC)",
+        ),
+        "neighbors" => tr(lang, "Caché de vecinos IPv6", "IPv6 neighbor cache"),
+        "channel-group" => tr(
+            lang,
+            "Añade el puerto a un EtherChannel",
+            "Add the port to an EtherChannel",
+        ),
+        "etherchannel" => tr(lang, "Grupos de EtherChannel", "EtherChannel groups"),
+        "summary" => tr(lang, "Resumen", "Summary"),
         "access-list" => tr(lang, "Lista de acceso", "Access list"),
         "standard" => tr(lang, "Solo mira el origen", "Matches the source only"),
         "extended" => tr(
@@ -514,7 +593,7 @@ fn role_bits(role: Role) -> u8 {
         Role::Router => ROUTER,
         Role::Switch { l3: false } => L2,
         Role::Switch { l3: true } => L3SW,
-        Role::Host | Role::Inert => 0,
+        Role::Host | Role::Inert | Role::Ap => 0,
     }
 }
 
@@ -545,6 +624,8 @@ fn tok_matches(t: T, w: &str, d: &DeviceRt) -> bool {
     match t {
         K(k) => k.starts_with(&w.to_ascii_lowercase()),
         Ip => parse_ipv4(w).is_some(),
+        Ip6 => crate::addr6::parse_ipv6(w).is_some(),
+        Ip6Len => phase5::parse_addr6_len(w).is_some(),
         Mask => parse_ipv4(w).and_then(mask_to_len).is_some(),
         Iface => {
             d.resolve_port(w).is_some() || sub_name(d, w).is_some() || d.resolve_l3(w).is_some()
@@ -641,6 +722,7 @@ pub fn prompt(d: &DeviceRt) -> String {
         Mode::ConfigVlan(_) => "(config-vlan)#",
         Mode::DhcpPool(_) => "(dhcp-config)#",
         Mode::RouterRip | Mode::RouterOspf(_) => "(config-router)#",
+        Mode::RouterOspf6(_) => "(config-rtr)#",
         Mode::Acl(_, AclKind::Standard) => "(config-std-nacl)#",
         Mode::Acl(_, AclKind::Extended) => "(config-ext-nacl)#",
     };
@@ -651,6 +733,11 @@ fn arg_label(lang: Locale, t: T) -> (&'static str, &'static str) {
     match t {
         Ip => ("A.B.C.D", tr(lang, "Dirección IPv4", "IPv4 address")),
         Mask => ("A.B.C.D", tr(lang, "Máscara de red", "Network mask")),
+        Ip6 => ("X:X:X::X", tr(lang, "Dirección IPv6", "IPv6 address")),
+        Ip6Len => (
+            "X:X:X::X/<0-128>",
+            tr(lang, "Dirección IPv6 y prefijo", "IPv6 address and prefix"),
+        ),
         Iface => (
             "<iface>",
             tr(
@@ -929,6 +1016,7 @@ impl Core {
                     | Mode::DhcpPool(_)
                     | Mode::RouterRip
                     | Mode::RouterOspf(_)
+                    | Mode::RouterOspf6(_)
                     | Mode::Acl(..) => Mode::Config,
                 };
             }
@@ -1344,12 +1432,21 @@ impl Core {
             }
             A::Ping => {
                 if let Some(ip) = parse_ipv4(arg(0))
-                    && self.start_ping(dev, ip, 5, PingStyle::Router) == Err("no-ip")
+                    && self.start_ping(dev, std::net::IpAddr::V4(ip), 5, PingStyle::Router)
+                        == Err("no-ip")
                 {
                     msg = err(
                         "Ninguna interfaz tiene dirección IP.",
                         "No interface has an IP address.",
                     );
+                }
+            }
+            A::Ping6 => {
+                if let Some(ip) = crate::addr6::parse_ipv6(arg(0))
+                    && self.start_ping(dev, std::net::IpAddr::V6(ip), 5, PingStyle::Router)
+                        == Err("no-ip")
+                {
+                    msg = err("Ninguna interfaz tiene IPv6.", "No interface has IPv6.");
                 }
             }
             A::ShIntBr => msg = self.show_ip_int_brief(dev),
@@ -1380,6 +1477,12 @@ impl Core {
                                 | A::ShNat
                                 | A::ShProtocols
                                 | A::ShOspfNbr
+                                | A::Ping6
+                                | A::ShIpv6IntBr
+                                | A::ShIpv6Route
+                                | A::ShIpv6Nbr
+                                | A::ShIpv6OspfNbr
+                                | A::ShEtherchannel
                         ) =>
                     {
                         self.exec(dev, c.a, &sub);
@@ -1393,7 +1496,9 @@ impl Core {
                 }
             }
             _ => {
-                let r = self.exec_phase3(&d, a, args, &mut cfg, &mode);
+                let r = self
+                    .exec_phase5(&d, a, args, &mut cfg, &mode)
+                    .unwrap_or_else(|| self.exec_phase3(&d, a, args, &mut cfg, &mode));
                 msg = r.0;
                 changed = r.1;
                 if let Some(m) = r.2 {
@@ -1580,6 +1685,7 @@ impl Core {
                 let list = match mode {
                     Mode::RouterRip => cfg.rip.as_mut().map(|r| &mut r.passive_interfaces),
                     Mode::RouterOspf(_) => cfg.ospf.as_mut().map(|o| &mut o.passive_interfaces),
+                    Mode::RouterOspf6(_) => cfg.ospfv3.as_mut().map(|o| &mut o.passive_interfaces),
                     _ => None,
                 };
                 if let Some(l) = list {
@@ -1639,24 +1745,16 @@ impl Core {
                 }
             }
             A::OspfNetwork | A::NoOspfNetwork => {
-                let area = arg(2);
-                if area != "0" && area != "0.0.0.0" {
-                    return (
-                        err(
-                            "Solo se admite el área 0 (backbone).",
-                            "Only area 0 (backbone) is supported.",
-                        ),
-                        false,
-                        None,
-                    );
-                }
+                let Some(area) = phase5::parse_area(arg(2)) else {
+                    return (err("Área no válida.", "Invalid area."), false, None);
+                };
                 let (Some(ip), Some(w)) = (parse_ipv4(arg(0)), parse_ipv4(arg(1))) else {
                     return (msg, false, None);
                 };
                 let net = OspfNetwork {
                     address: std::net::Ipv4Addr::from(u32::from(ip) & !u32::from(w)).to_string(),
                     wildcard: w.to_string(),
-                    area: 0,
+                    area,
                 };
                 if let Some(o) = cfg.ospf.as_mut() {
                     let had = o.networks.contains(&net);
@@ -1665,6 +1763,12 @@ impl Core {
                         o.networks.push(net);
                     }
                     changed = had || a == A::OspfNetwork;
+                }
+            }
+            A::OspfRid | A::NoOspfRid if matches!(mode, Mode::RouterOspf6(_)) => {
+                if let Some(o) = cfg.ospfv3.as_mut() {
+                    o.router_id = (a == A::OspfRid).then(|| arg(0).to_owned());
+                    changed = true;
                 }
             }
             A::OspfRid | A::NoOspfRid => {
@@ -2058,8 +2162,8 @@ impl Core {
             "{}\n\n",
             tr(
                 lang,
-                "Códigos: C - conectada, S - estática, R - RIP, O - OSPF",
-                "Codes: C - connected, S - static, R - RIP, O - OSPF"
+                "Códigos: C - conectada, S - estática, R - RIP, O - OSPF, O IA - OSPF entre áreas",
+                "Codes: C - connected, S - static, R - RIP, O - OSPF, O IA - OSPF inter-area"
             )
         );
         if self.devices.get(dev).is_some_and(|d| !d.ip_routing) {
@@ -2084,7 +2188,7 @@ impl Core {
                     "{}, {p}",
                     tr(lang, "conectada directamente", "directly connected")
                 ),
-                (Some(nh), port) if r.code == "R" || r.code == "O" => format!(
+                (Some(nh), port) if r.code == "R" || r.code.starts_with('O') => format!(
                     "[{}/{}] {} {nh}, {}",
                     r.distance.unwrap_or(0),
                     r.metric.unwrap_or(0),
@@ -2344,6 +2448,8 @@ impl Core {
                 }
             }
             if let Some(c) = c {
+                s.push_str(&phase5::run_iface5(c));
+                s.push_str(&phase5::run_iface_ospf6(cfg, c));
                 s.push_str(&run_iface(
                     c.acl_in.as_ref(),
                     c.acl_out.as_ref(),
@@ -2419,6 +2525,7 @@ impl Core {
             s.push_str("!\n");
         }
         s.push_str(&run_tail(cfg));
+        s.push_str(&phase5::run_tail5(cfg, d.role == Role::Router));
         s.push_str("end\n");
         s
     }

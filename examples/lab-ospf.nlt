@@ -1,0 +1,556 @@
+{
+  "format": "netloom-topology",
+  "schemaVersion": 5,
+  "appVersion": "0.3.0",
+  "meta": {
+    "id": "p-lab-ospf",
+    "title": "Laboratorio: OSPF de área única",
+    "createdAt": "2026-11-23T00:00:00.000Z",
+    "updatedAt": "2026-11-23T00:00:00.000Z",
+    "locale": "es"
+  },
+  "sim": {
+    "seed": "1ab002",
+    "speed": 1
+  },
+  "devices": {
+    "r1": {
+      "id": "r1",
+      "kind": "router",
+      "model": "R-3G2S",
+      "name": "R1",
+      "position": {
+        "x": 0,
+        "y": -140
+      },
+      "ports": [
+        {
+          "id": "g0/0",
+          "name": "g0/0",
+          "media": "copper",
+          "mac": "02:0c:53:fd:ac:00",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/1",
+          "name": "g0/1",
+          "media": "copper",
+          "mac": "02:0c:53:fd:ac:01",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/2",
+          "name": "g0/2",
+          "media": "copper",
+          "mac": "02:0c:53:fd:ac:02",
+          "speedMbps": 1000
+        },
+        {
+          "id": "s0/0/0",
+          "name": "s0/0/0",
+          "media": "serial",
+          "mac": "02:0c:53:fd:ac:03",
+          "speedMbps": 2
+        },
+        {
+          "id": "s0/0/1",
+          "name": "s0/0/1",
+          "media": "serial",
+          "mac": "02:0c:53:fd:ac:04",
+          "speedMbps": 2
+        }
+      ],
+      "config": {
+        "hostname": "R1",
+        "interfaces": {
+          "g0/0": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.12.1",
+              "prefixLength": 30
+            }
+          },
+          "g0/1": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.13.1",
+              "prefixLength": 30
+            }
+          },
+          "g0/2": {
+            "shutdown": true
+          },
+          "s0/0/0": {
+            "shutdown": true
+          },
+          "s0/0/1": {
+            "shutdown": true
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    },
+    "r2": {
+      "id": "r2",
+      "kind": "router",
+      "model": "R-3G2S",
+      "name": "R2",
+      "position": {
+        "x": -180,
+        "y": 40
+      },
+      "ports": [
+        {
+          "id": "g0/0",
+          "name": "g0/0",
+          "media": "copper",
+          "mac": "02:0f:54:02:65:00",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/1",
+          "name": "g0/1",
+          "media": "copper",
+          "mac": "02:0f:54:02:65:01",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/2",
+          "name": "g0/2",
+          "media": "copper",
+          "mac": "02:0f:54:02:65:02",
+          "speedMbps": 1000
+        },
+        {
+          "id": "s0/0/0",
+          "name": "s0/0/0",
+          "media": "serial",
+          "mac": "02:0f:54:02:65:03",
+          "speedMbps": 2
+        },
+        {
+          "id": "s0/0/1",
+          "name": "s0/0/1",
+          "media": "serial",
+          "mac": "02:0f:54:02:65:04",
+          "speedMbps": 2
+        }
+      ],
+      "config": {
+        "hostname": "R2",
+        "interfaces": {
+          "g0/0": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.12.2",
+              "prefixLength": 30
+            }
+          },
+          "g0/1": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.23.1",
+              "prefixLength": 30
+            }
+          },
+          "g0/2": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "192.168.1.1",
+              "prefixLength": 24
+            }
+          },
+          "s0/0/0": {
+            "shutdown": true
+          },
+          "s0/0/1": {
+            "shutdown": true
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    },
+    "r3": {
+      "id": "r3",
+      "kind": "router",
+      "model": "R-3G2S",
+      "name": "R3",
+      "position": {
+        "x": 180,
+        "y": 40
+      },
+      "ports": [
+        {
+          "id": "g0/0",
+          "name": "g0/0",
+          "media": "copper",
+          "mac": "02:0e:54:00:d2:00",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/1",
+          "name": "g0/1",
+          "media": "copper",
+          "mac": "02:0e:54:00:d2:01",
+          "speedMbps": 1000
+        },
+        {
+          "id": "g0/2",
+          "name": "g0/2",
+          "media": "copper",
+          "mac": "02:0e:54:00:d2:02",
+          "speedMbps": 1000
+        },
+        {
+          "id": "s0/0/0",
+          "name": "s0/0/0",
+          "media": "serial",
+          "mac": "02:0e:54:00:d2:03",
+          "speedMbps": 2
+        },
+        {
+          "id": "s0/0/1",
+          "name": "s0/0/1",
+          "media": "serial",
+          "mac": "02:0e:54:00:d2:04",
+          "speedMbps": 2
+        }
+      ],
+      "config": {
+        "hostname": "R3",
+        "interfaces": {
+          "g0/0": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.13.2",
+              "prefixLength": 30
+            }
+          },
+          "g0/1": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "10.0.23.2",
+              "prefixLength": 30
+            }
+          },
+          "g0/2": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "192.168.2.1",
+              "prefixLength": 24
+            }
+          },
+          "s0/0/0": {
+            "shutdown": true
+          },
+          "s0/0/1": {
+            "shutdown": true
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        }
+      },
+      "powered": true
+    },
+    "pc1": {
+      "id": "pc1",
+      "kind": "pc",
+      "model": "PC-1",
+      "name": "PC1",
+      "position": {
+        "x": -300,
+        "y": 180
+      },
+      "ports": [
+        {
+          "id": "eth0",
+          "name": "eth0",
+          "media": "copper",
+          "mac": "02:9a:50:54:cf:00",
+          "speedMbps": 1000
+        }
+      ],
+      "config": {
+        "hostname": "PC1",
+        "interfaces": {
+          "eth0": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "192.168.1.10",
+              "prefixLength": 24
+            }
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        },
+        "defaultGateway": "192.168.1.1"
+      },
+      "powered": true
+    },
+    "pc2": {
+      "id": "pc2",
+      "kind": "pc",
+      "model": "PC-1",
+      "name": "PC2",
+      "position": {
+        "x": 300,
+        "y": 180
+      },
+      "ports": [
+        {
+          "id": "eth0",
+          "name": "eth0",
+          "media": "copper",
+          "mac": "02:9b:50:56:62:00",
+          "speedMbps": 1000
+        }
+      ],
+      "config": {
+        "hostname": "PC2",
+        "interfaces": {
+          "eth0": {
+            "shutdown": false,
+            "ipv4": {
+              "mode": "static",
+              "address": "192.168.2.10",
+              "prefixLength": 24
+            }
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "ipv6Routing": false,
+        "ipv6Routes": [],
+        "vlans": [],
+        "subinterfaces": [],
+        "vlanInterfaces": [],
+        "dhcpPools": [],
+        "dhcpExcluded": [],
+        "dnsRecords": [],
+        "httpPages": [],
+        "stp": {
+          "mode": "rstp",
+          "priority": 32768
+        },
+        "acls": [],
+        "nat": {
+          "statics": [],
+          "pools": [],
+          "dynamics": []
+        },
+        "defaultGateway": "192.168.2.1"
+      },
+      "powered": true
+    }
+  },
+  "links": {
+    "l1": {
+      "id": "l1",
+      "a": {
+        "device": "r1",
+        "port": "g0/0"
+      },
+      "b": {
+        "device": "r2",
+        "port": "g0/0"
+      },
+      "cable": "copper-cross"
+    },
+    "l2": {
+      "id": "l2",
+      "a": {
+        "device": "r1",
+        "port": "g0/1"
+      },
+      "b": {
+        "device": "r3",
+        "port": "g0/0"
+      },
+      "cable": "copper-cross"
+    },
+    "l3": {
+      "id": "l3",
+      "a": {
+        "device": "r2",
+        "port": "g0/1"
+      },
+      "b": {
+        "device": "r3",
+        "port": "g0/1"
+      },
+      "cable": "copper-cross"
+    },
+    "l4": {
+      "id": "l4",
+      "a": {
+        "device": "pc1",
+        "port": "eth0"
+      },
+      "b": {
+        "device": "r2",
+        "port": "g0/2"
+      },
+      "cable": "copper-cross"
+    },
+    "l5": {
+      "id": "l5",
+      "a": {
+        "device": "pc2",
+        "port": "eth0"
+      },
+      "b": {
+        "device": "r3",
+        "port": "g0/2"
+      },
+      "cable": "copper-cross"
+    }
+  },
+  "annotations": {},
+  "groups": {},
+  "lab": {
+    "title": "OSPF de área única",
+    "instructions": "Los tres routers ya tienen direcciones, pero PC1 no llega a PC2 porque nadie anuncia las redes.\n\nActiva OSPF en R1, R2 y R3 (área 0) e incluye todas sus redes. Puedes hacerlo desde el inspector o con la consola: router ospf 1 y network <red> <comodín> area 0.\n\nPista: un comodín 0.0.0.255 cubre una red /24 y también las /30 de los enlaces entre routers.",
+    "objectives": [
+      {
+        "id": "r1-full",
+        "description": "R1 tiene dos vecinos OSPF en estado FULL",
+        "points": 20,
+        "check": {
+          "type": "ospf-neighbors",
+          "device": "R1",
+          "min": 2
+        }
+      },
+      {
+        "id": "r2-full",
+        "description": "R2 tiene dos vecinos OSPF en estado FULL",
+        "points": 10,
+        "check": {
+          "type": "ospf-neighbors",
+          "device": "R2",
+          "min": 2
+        }
+      },
+      {
+        "id": "r3-full",
+        "description": "R3 tiene dos vecinos OSPF en estado FULL",
+        "points": 10,
+        "check": {
+          "type": "ospf-neighbors",
+          "device": "R3",
+          "min": 2
+        }
+      },
+      {
+        "id": "route",
+        "description": "R2 aprende por OSPF la red 192.168.2.0/24",
+        "points": 20,
+        "check": {
+          "type": "route",
+          "device": "R2",
+          "prefix": "192.168.2.0/24",
+          "code": "O"
+        }
+      },
+      {
+        "id": "ping",
+        "description": "PC1 recibe respuesta a un ping hacia PC2",
+        "points": 40,
+        "check": {
+          "type": "ping",
+          "from": "PC1",
+          "to": "PC2"
+        }
+      }
+    ]
+  }
+}

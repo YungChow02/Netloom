@@ -2,8 +2,13 @@
 import type { Annotation } from "./Annotation";
 import type { Device } from "./Device";
 import type { Group } from "./Group";
+import type { LabDefinition } from "./LabDefinition";
 import type { Link } from "./Link";
 import type { ProjectMeta } from "./ProjectMeta";
 import type { SimSettings } from "./SimSettings";
 
-export type ProjectFile = { format: string, schemaVersion: number, appVersion: string, meta: ProjectMeta, sim: SimSettings, devices: { [key in string]: Device }, links: { [key in string]: Link }, annotations: { [key in string]: Annotation }, groups: { [key in string]: Group }, };
+export type ProjectFile = { format: string, schemaVersion: number, appVersion: string, meta: ProjectMeta, sim: SimSettings, devices: { [key in string]: Device }, links: { [key in string]: Link }, annotations: { [key in string]: Annotation }, groups: { [key in string]: Group }, 
+/**
+ * Actividad con objetivos (Fase 4). Sin ella, el documento es una topología libre.
+ */
+lab?: LabDefinition, };

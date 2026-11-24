@@ -194,6 +194,18 @@ impl WasmEngine {
     pub fn tables(&self, device: &str) -> String {
         to_json(&self.inner.tables(device))
     }
+
+    /// Comprueba los objetivos de una actividad (`LabDefinition` en JSON) sin alterar la
+    /// simulación.
+    ///
+    /// # Errors
+    /// Lanza `JsError` si el JSON no es una actividad válida.
+    #[wasm_bindgen(js_name = checkLab)]
+    pub fn check_lab(&self, lab_json: &str) -> Result<String, JsError> {
+        let lab: netsim_schema::LabDefinition =
+            serde_json::from_str(lab_json).map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(to_json(&self.inner.check_lab(&lab)))
+    }
 }
 
 #[cfg(test)]
@@ -203,7 +215,7 @@ mod tests {
     #[test]
     fn versions_are_exposed() {
         assert_eq!(engine_version(), ENGINE_VERSION);
-        assert_eq!(schema_version(), 3);
+        assert_eq!(schema_version(), 5);
     }
 
     #[test]

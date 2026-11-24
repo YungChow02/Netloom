@@ -1,14 +1,22 @@
-import { ChevronDownIcon, GlobeIcon, PulseIcon, TerminalIcon } from "@netloom/design-system";
+import {
+  ChevronDownIcon,
+  FlagIcon,
+  GlobeIcon,
+  PulseIcon,
+  TerminalIcon,
+} from "@netloom/design-system";
 import { useTranslation } from "react-i18next";
 import { type BottomTab, useEditor } from "../store/editor.ts";
 import { BrowserPanel } from "./BrowserPanel.tsx";
 import { ConsolePanel } from "./ConsolePanel.tsx";
+import { LabPanel } from "./LabPanel.tsx";
 import { SimulationPanel } from "./SimulationPanel.tsx";
 
 const TABS: { id: BottomTab; Icon: typeof TerminalIcon }[] = [
   { id: "simulation", Icon: PulseIcon },
   { id: "console", Icon: TerminalIcon },
   { id: "browser", Icon: GlobeIcon },
+  { id: "lab", Icon: FlagIcon },
 ];
 
 export function BottomPanel() {
@@ -20,23 +28,25 @@ export function BottomPanel() {
 
   return (
     <section className="nl-bottom" data-open={open} aria-label={t("bottom.label")}>
-      <div className="nl-bottom__tabs" role="tablist">
-        {TABS.map(({ id, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`tab-${id}`}
-            aria-selected={open && tab === id}
-            aria-controls={`panel-${id}`}
-            className="nl-bottom__tab"
-            data-testid={`tab-${id}`}
-            onClick={() => (open && tab === id ? toggle() : openBottom(id))}
-          >
-            <Icon size={15} />
-            {t(`bottom.${id}`)}
-          </button>
-        ))}
+      <div className="nl-bottom__tabs">
+        <div className="nl-bottom__tablist" role="tablist" aria-label={t("bottom.label")}>
+          {TABS.map(({ id, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`tab-${id}`}
+              aria-selected={open && tab === id}
+              aria-controls={`panel-${id}`}
+              className="nl-bottom__tab"
+              data-testid={`tab-${id}`}
+              onClick={() => (open && tab === id ? toggle() : openBottom(id))}
+            >
+              <Icon size={15} />
+              {t(`bottom.${id}`)}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           className="nl-button nl-bottom__collapse"
@@ -60,6 +70,8 @@ export function BottomPanel() {
             <ConsolePanel />
           ) : tab === "browser" ? (
             <BrowserPanel />
+          ) : tab === "lab" ? (
+            <LabPanel />
           ) : (
             <SimulationPanel />
           )}

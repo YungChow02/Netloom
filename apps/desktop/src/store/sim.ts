@@ -11,6 +11,7 @@ import type {
   LinkInfo,
   Protocol,
   TraceEntry,
+  WifiLink,
 } from "../engine/types.ts";
 
 export const TRACE_LIMIT = 5_000;
@@ -22,8 +23,10 @@ export interface TerminalBuffer {
   busy: boolean;
 }
 
-interface SimState {
+export interface SimState {
   links: Record<string, LinkInfo>;
+  /** Asociaciones de radio (no son cables del documento). */
+  wireless: WifiLink[];
   hops: Record<number, Hop>;
   trace: TraceEntry[];
   clock: ClockState;
@@ -70,6 +73,7 @@ const initialClock: ClockState = {
 
 const empty = (): SimState => ({
   links: {},
+  wireless: [],
   hops: {},
   trace: [],
   clock: initialClock,
@@ -85,6 +89,10 @@ const empty = (): SimState => ({
     stp: true,
     rip: true,
     ospf: true,
+    icmpv6: true,
+    ndp: true,
+    lacp: true,
+    wlan: true,
   },
   selected: null,
   generation: 0,
@@ -102,6 +110,7 @@ export const useSim = create<SimState & SimActions>()((set) => ({
   ingest(b, at = globalThis.performance?.now() ?? 0) {
     set((s) => {
       let links = s.links;
+      let wireless = s.wireless;
       let hops = s.hops;
       let trace = s.trace;
       let terminals = s.terminals;
@@ -145,12 +154,16 @@ export const useSim = create<SimState & SimActions>()((set) => ({
           }
           case "sync": {
             links = Object.fromEntries(ev.links.map((l) => [l.link, l]));
+            wireless = ev.wireless;
             hops = Object.fromEntries(ev.inflight.map((h) => [h.hop, h]));
             trace = trace.filter((e) => e.step <= ev.processed);
             traceAdds = traceAdds?.filter((e) => e.step <= ev.processed) ?? null;
             if (selected && selected.step > ev.processed) selected = null;
             break;
           }
+          case "wireless":
+            wireless = ev.links;
+            break;
           case "browser": {
             if (browser === s.browser) browser = { ...s.browser };
             const page: BrowserPage = { url: ev.url, loading: false };
@@ -178,7 +191,17 @@ export const useSim = create<SimState & SimActions>()((set) => ({
           delete hops[Number(key)];
         }
       }
-      return { links, hops, trace, terminals, selected, browser, clock: b.clock, clockAt: at };
+      return {
+        links,
+        wireless,
+        hops,
+        trace,
+        terminals,
+        selected,
+        browser,
+        clock: b.clock,
+        clockAt: at,
+      };
     });
   },
 

@@ -25,6 +25,7 @@ import { useDocument } from "../store/document.ts";
 import { useEditor } from "../store/editor.ts";
 import { useSim } from "../store/sim.ts";
 import { AccessLists, DynamicRouting, NatSection, SpanningTree } from "./inspector/phase3.tsx";
+import { EtherChannel, Ipv6Section, Wireless } from "./inspector/phase5.tsx";
 import {
   DhcpPools,
   DnsRecords,
@@ -116,9 +117,16 @@ function NameField({ device }: { device: Device }) {
   );
 }
 
+/** Interfaz que usa un equipo final: la de radio si se une a una red inalámbrica. */
+function hostPort(device: Device): string {
+  const radio = device.ports.find((p) => p.media === "wireless");
+  if (radio && device.config.wireless) return radio.id;
+  return device.ports[0]?.id ?? "eth0";
+}
+
 function HostIpForm({ device }: { device: Device }) {
   const { t } = useTranslation();
-  const port = device.ports[0]?.id ?? "eth0";
+  const port = hostPort(device);
   const cfg = device.config.interfaces[port]?.ipv4;
   const dhcp = cfg?.mode === "dhcp";
   const initial = {
@@ -129,7 +137,7 @@ function HostIpForm({ device }: { device: Device }) {
   };
   const [form, setForm] = useState(initial);
   const [touched, setTouched] = useState(false);
-  const key = `${initial.ip}|${initial.mask}|${initial.gw}|${initial.dns}`;
+  const key = `${port}|${initial.ip}|${initial.mask}|${initial.gw}|${initial.dns}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: se reinicia solo cuando cambia la configuración guardada.
   useEffect(() => {
     setForm(initial);
@@ -185,6 +193,11 @@ function HostIpForm({ device }: { device: Device }) {
   return (
     <form className="nl-inspector__section" onSubmit={apply} aria-label={t("inspector.ipConfig")}>
       <h3 className="nl-inspector__h">{t("inspector.ipConfig")}</h3>
+      {device.ports.length > 1 ? (
+        <p className="nl-inspector__muted" data-testid="ip-port">
+          {t("p5.ipOn", { port: device.ports.find((p) => p.id === port)?.name ?? port })}
+        </p>
+      ) : null}
       <fieldset className="nl-segmented nl-inspector__mode">
         <legend className="nl-sr-only">{t("inspector.ipMode")}</legend>
         {(["static", "dhcp"] as const).map((m) => (
@@ -644,6 +657,8 @@ function DevicePanel({ device }: { device: Device }) {
       {device.kind === "pc" || device.kind === "laptop" || device.kind === "server" ? (
         <HostIpForm device={device} />
       ) : null}
+      <Wireless device={device} tables={tables} />
+      <Ipv6Section device={device} tables={tables} />
       {device.kind === "server" ? (
         <>
           <DhcpPools device={device} />
@@ -672,6 +687,7 @@ function DevicePanel({ device }: { device: Device }) {
           <SwitchL3 device={device} />
           {device.kind === "switch-l3" ? <StaticRoutes device={device} /> : null}
           <SpanningTree device={device} tables={tables} />
+          <EtherChannel device={device} tables={tables} />
         </>
       ) : null}
       {routing ? (

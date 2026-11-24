@@ -180,7 +180,11 @@ export type ProtocolName =
   | "http"
   | "stp"
   | "rip"
-  | "ospf";
+  | "ospf"
+  | "icmpv6"
+  | "ndp"
+  | "lacp"
+  | "wlan";
 
 export const protocolColors: Record<ThemeName, Record<ProtocolName, string>> = {
   light: {
@@ -193,6 +197,10 @@ export const protocolColors: Record<ThemeName, Record<ProtocolName, string>> = {
     stp: "#0e6f7a",
     rip: "#a3276b",
     ospf: "#4a6a00",
+    icmpv6: "#2f4fb0",
+    ndp: "#6b5a00",
+    lacp: "#5a43b5",
+    wlan: "#00706a",
   },
   dark: {
     arp: palette.amber[400],
@@ -204,6 +212,10 @@ export const protocolColors: Record<ThemeName, Record<ProtocolName, string>> = {
     stp: "#5fd4e0",
     rip: "#ff8fc8",
     ospf: "#b5e061",
+    icmpv6: "#9db8ff",
+    ndp: "#e6d36a",
+    lacp: "#c3b3ff",
+    wlan: "#6fe3c8",
   },
 };
 

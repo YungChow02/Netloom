@@ -1,14 +1,16 @@
 //! Estado en tiempo de ejecución de cada dispositivo, derivado del documento.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use netsim_schema::{
-    Device, DeviceConfig, DeviceKind, Ipv4Config, PortMedia, SwitchportConfig, SwitchportMode,
+    ChannelGroup, Device, DeviceConfig, DeviceKind, Ipv4Config, Ipv6Config, PortMedia,
+    SwitchportConfig, SwitchportMode,
 };
 
 use crate::SimTime;
 use crate::addr::{IfaceAddr, MacAddr, Prefix, mask_to_len, parse_ipv4};
+use crate::addr6::{Iface6, Origin6, Prefix6, eui64, link_local, parse_ipv6};
 use crate::cli::Mode;
 use crate::packet::Ipv4;
 
@@ -21,7 +23,9 @@ pub enum Role {
     Switch { l3: bool },
     /// Router: enruta entre interfaces y subinterfaces.
     Router,
-    /// Dispositivos aún sin modelo de red (fases posteriores): no procesan tráfico.
+    /// Punto de acceso inalámbrico: puentea su radio con el puerto Ethernet.
+    Ap,
+    /// Dispositivos aún sin modelo de red: no procesan tráfico.
     Inert,
 }
 
@@ -32,7 +36,8 @@ impl Role {
             DeviceKind::SwitchL2 => Self::Switch { l3: false },
             DeviceKind::SwitchL3 => Self::Switch { l3: true },
             DeviceKind::Router => Self::Router,
-            DeviceKind::Ap | DeviceKind::Firewall | DeviceKind::Cloud => Self::Inert,
+            DeviceKind::Ap => Self::Ap,
+            DeviceKind::Firewall | DeviceKind::Cloud => Self::Inert,
         }
     }
 
@@ -93,6 +98,10 @@ pub struct PortRt {
     pub media: PortMedia,
     pub shutdown: bool,
     pub sw: Switchport,
+    /// Miembro de un EtherChannel.
+    pub channel: Option<ChannelGroup>,
+    /// Estado de LACP del puerto.
+    pub lacp: crate::lacp::LacpPort,
 }
 
 /// Dónde vive una interfaz de capa 3.
@@ -107,6 +116,7 @@ pub enum L3Kind {
 }
 
 #[derive(Clone, Debug)]
+#[allow(clippy::struct_excessive_bools)] // Indicadores independientes de la interfaz.
 pub struct L3If {
     pub name: String,
     pub kind: L3Kind,
@@ -121,6 +131,83 @@ pub struct L3If {
     pub acl_in: Option<String>,
     pub acl_out: Option<String>,
     pub nat: Option<netsim_schema::NatSide>,
+    /// IPv6 activo en la interfaz (al menos con su dirección de enlace local).
+    pub v6_on: bool,
+    /// Direcciones IPv6; la primera es la de enlace local.
+    pub v6: Vec<Iface6>,
+    /// Autoconfiguración con los anuncios de router (SLAAC).
+    pub slaac: bool,
+    /// Área de OSPFv3.
+    pub ospf6_area: Option<u32>,
+}
+
+impl L3If {
+    /// Dirección de enlace local.
+    pub fn link_local(&self) -> Option<Ipv6Addr> {
+        self.v6
+            .iter()
+            .find(|a| a.origin == Origin6::LinkLocal)
+            .map(|a| a.ip)
+    }
+
+    /// Direcciones globales (no de enlace local).
+    pub fn globals6(&self) -> impl Iterator<Item = &Iface6> {
+        self.v6.iter().filter(|a| a.origin != Origin6::LinkLocal)
+    }
+}
+
+/// Direcciones IPv6 configuradas de una interfaz (sin las de SLAAC, que son dinámicas).
+fn iface_v6(cfg: Option<&Ipv6Config>, mac: MacAddr) -> Vec<Iface6> {
+    let Some(c) = cfg else {
+        return Vec::new();
+    };
+    let mut out = vec![Iface6 {
+        ip: link_local(mac),
+        len: 64,
+        origin: Origin6::LinkLocal,
+    }];
+    for a in &c.addresses {
+        let Some(ip) = parse_ipv6(&a.address) else {
+            continue;
+        };
+        if a.prefix_length > 128 {
+            continue;
+        }
+        let (ip, origin) = if a.eui64 {
+            (eui64(ip, mac), Origin6::Eui64)
+        } else {
+            (ip, Origin6::Manual)
+        };
+        out.push(Iface6 {
+            ip,
+            len: a.prefix_length,
+            origin,
+        });
+    }
+    out
+}
+
+#[derive(Clone, Debug)]
+pub struct StaticRoute6Rt {
+    pub prefix: Prefix6,
+    pub next_hop: Option<Ipv6Addr>,
+    pub exit: Option<usize>,
+    pub distance: u8,
+}
+
+/// Entrada de la caché de vecinos IPv6.
+#[derive(Clone, Copy, Debug)]
+pub struct NdEntry {
+    pub mac: MacAddr,
+    pub iface: usize,
+    pub learned: SimTime,
+    pub router: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pending6 {
+    pub iface: usize,
+    pub packets: Vec<crate::packet5::Ipv6>,
 }
 
 #[derive(Clone, Debug)]
@@ -164,7 +251,7 @@ pub enum PingStyle {
 pub struct PingJob {
     pub job: u64,
     pub style: PingStyle,
-    pub target: Ipv4Addr,
+    pub target: IpAddr,
     pub ident: u16,
     pub count: u16,
     pub next_seq: u16,
@@ -277,12 +364,27 @@ pub struct DeviceRt {
     /// Árbol de expansión (solo switches).
     pub stp: Option<crate::stp::StpBridge>,
     pub rip: Option<crate::routing::RipRt>,
-    pub ospf: Option<crate::routing::OspfRt>,
+    pub ospf: Option<crate::ospf::OspfRt>,
     /// Rutas aprendidas por RIP y OSPF.
     pub dyn_routes: Vec<crate::routing::DynRoute>,
     /// Listas de acceso por nombre.
     pub acls: BTreeMap<String, crate::acl::AclRt>,
     pub nat: Option<crate::nat::NatRt>,
+    /// Reenvía IPv6 (`ipv6 unicast-routing`).
+    pub ipv6_routing: bool,
+    pub routes6: Vec<StaticRoute6Rt>,
+    pub nd: BTreeMap<Ipv6Addr, NdEntry>,
+    pub pending6: BTreeMap<Ipv6Addr, Pending6>,
+    /// Router por defecto aprendido por los anuncios: (enlace local, interfaz).
+    pub ra_gateway: Option<(Ipv6Addr, usize)>,
+    pub ospf3: Option<crate::ospf::OspfRt>,
+    pub dyn_routes6: Vec<crate::ipv6::DynRoute6>,
+    /// Cadena de envíos periódicos de LACP (0 = parada).
+    pub lacp_gen: u64,
+    /// Cadena de anuncios de router IPv6 (0 = parada).
+    pub ra_gen: u64,
+    /// Interfaces IPv6 activas con sus prefijos en la última comprobación.
+    pub v6_seen: Vec<(usize, Vec<Prefix6>)>,
 }
 
 fn iface_addr(cfg: Option<&Ipv4Config>) -> Option<IfaceAddr> {
@@ -338,6 +440,10 @@ impl DeviceRt {
                     // hardware real; el resto, encendido.
                     shutdown: c.map_or(role == Role::Router, |c| c.shutdown),
                     sw: Switchport::from_cfg(c.and_then(|c| c.switchport.as_ref())),
+                    channel: c
+                        .and_then(|c| c.channel_group)
+                        .filter(|_| role.is_switch() && p.media != PortMedia::Wireless),
+                    lacp: crate::lacp::LacpPort::default(),
                 }
             })
             .collect();
@@ -363,6 +469,12 @@ impl DeviceRt {
                         acl_in: c.and_then(|c| c.acl_in.clone()),
                         acl_out: c.and_then(|c| c.acl_out.clone()),
                         nat: c.and_then(|c| c.nat),
+                        v6_on: c.is_some_and(|c| c.ipv6.is_some()),
+                        v6: iface_v6(c.and_then(|c| c.ipv6.as_ref()), p.mac),
+                        slaac: c
+                            .and_then(|c| c.ipv6.as_ref())
+                            .is_some_and(|v| v.autoconfig),
+                        ospf6_area: c.and_then(|c| c.ipv6.as_ref()).and_then(|v| v.ospf_area),
                     });
                 }
                 if role == Role::Router {
@@ -385,6 +497,10 @@ impl DeviceRt {
                             acl_in: s.acl_in.clone(),
                             acl_out: s.acl_out.clone(),
                             nat: s.nat,
+                            v6_on: false,
+                            v6: Vec::new(),
+                            slaac: false,
+                            ospf6_area: None,
                         });
                     }
                 }
@@ -403,10 +519,14 @@ impl DeviceRt {
                         acl_in: s.acl_in.clone(),
                         acl_out: s.acl_out.clone(),
                         nat: s.nat,
+                        v6_on: false,
+                        v6: Vec::new(),
+                        slaac: false,
+                        ospf6_area: None,
                     });
                 }
             }
-            Role::Inert => {}
+            Role::Ap | Role::Inert => {}
         }
         let l3_by_name: BTreeMap<String, usize> = l3
             .iter()
@@ -506,6 +626,31 @@ impl DeviceRt {
             dyn_routes: Vec::new(),
             acls: BTreeMap::new(),
             nat: None,
+            ipv6_routing: role == Role::Router && cfg.ipv6_routing,
+            routes6: cfg
+                .ipv6_routes
+                .iter()
+                .filter_map(|r| {
+                    Some(StaticRoute6Rt {
+                        prefix: Prefix6::parse_cidr(&r.prefix)?,
+                        next_hop: r.next_hop.as_deref().and_then(parse_ipv6),
+                        exit: r
+                            .exit_port
+                            .as_ref()
+                            .and_then(|p| l3_by_name.get(p).copied()),
+                        distance: r.distance.unwrap_or(1),
+                    })
+                })
+                .filter(|r| r.next_hop.is_some() || r.exit.is_some())
+                .collect(),
+            nd: BTreeMap::new(),
+            pending6: BTreeMap::new(),
+            ra_gateway: None,
+            ospf3: None,
+            dyn_routes6: Vec::new(),
+            lacp_gen: 0,
+            ra_gen: 0,
+            v6_seen: Vec::new(),
         };
         let prev_same = prev.as_ref().filter(|p| p.id == d.id);
         rt.acls = cfg
@@ -522,14 +667,25 @@ impl DeviceRt {
             Some(p) if p.id == d.id => (p.rip.clone(), p.ospf.clone(), p.dyn_routes.clone()),
             _ => (None, None, Vec::new()),
         };
+        if rt.ipv6_routing {
+            let (prev3, prev6) = match &prev {
+                Some(p) if p.id == d.id => (p.ospf3.clone(), p.dyn_routes6.clone()),
+                _ => (None, Vec::new()),
+            };
+            rt.ospf3 = crate::ospf::OspfRt::from_v3_config(cfg, prev3);
+            rt.dyn_routes6 = prev6
+                .into_iter()
+                .filter(|r| rt.ospf3.is_some() && r.iface < rt.l3.len())
+                .collect();
+        }
         if dynamic {
             rt.rip = crate::routing::RipRt::from_config(cfg, prev_rip);
-            rt.ospf = crate::routing::OspfRt::from_config(cfg, prev_ospf);
+            rt.ospf = crate::ospf::OspfRt::from_v2_config(cfg, prev_ospf);
             rt.dyn_routes = prev_dyn
                 .into_iter()
                 .filter(|r| match r.source {
                     crate::routing::RouteSource::Rip => rt.rip.is_some(),
-                    crate::routing::RouteSource::Ospf => rt.ospf.is_some(),
+                    crate::routing::RouteSource::Ospf { .. } => rt.ospf.is_some(),
                 })
                 .filter(|r| r.iface < rt.l3.len())
                 .collect();
@@ -546,7 +702,34 @@ impl DeviceRt {
                 {
                     iface.addr = old.addr;
                 }
+                // Igual con las direcciones de SLAAC.
+                if iface.slaac
+                    && let Some(old) = p.l3.get(i).filter(|o| o.slaac && o.name == iface.name)
+                {
+                    let learned = old.v6.iter().filter(|a| a.origin == Origin6::Slaac);
+                    iface.v6.extend(learned.copied());
+                }
             }
+            for (n, o) in rt.ports.iter_mut().zip(&p.ports) {
+                if n.channel == o.channel {
+                    n.lacp = o.lacp.clone();
+                }
+            }
+            rt.nd =
+                p.nd.into_iter()
+                    .filter(|(_, e)| e.iface < rt.l3.len())
+                    .collect();
+            rt.pending6 = p
+                .pending6
+                .into_iter()
+                .filter(|(_, e)| e.iface < rt.l3.len())
+                .collect();
+            rt.lacp_gen = p.lacp_gen;
+            rt.ra_gen = p.ra_gen;
+            rt.v6_seen = p.v6_seen;
+            rt.ra_gateway = p
+                .ra_gateway
+                .filter(|(_, i)| rt.l3.get(*i).is_some_and(|x| x.slaac));
             rt.dhcp_clients = p
                 .dhcp_clients
                 .into_iter()
@@ -586,6 +769,21 @@ impl DeviceRt {
 
     pub fn owns_ip(&self, ip: Ipv4Addr) -> bool {
         self.l3.iter().any(|x| x.addr.is_some_and(|a| a.ip == ip))
+    }
+
+    pub fn owns_ip6(&self, ip: Ipv6Addr) -> bool {
+        self.l3
+            .iter()
+            .any(|x| x.v6_on && x.v6.iter().any(|a| a.ip == ip))
+    }
+
+    /// Puerta de enlace IPv6 efectiva: la configurada o la anunciada por un router.
+    pub fn gateway6(&self) -> Option<Ipv6Addr> {
+        self.config()
+            .ipv6_gateway
+            .as_deref()
+            .and_then(parse_ipv6)
+            .or(self.ra_gateway.map(|g| g.0))
     }
 
     /// Puerta de enlace efectiva: la configurada o la recibida por DHCP.
@@ -684,6 +882,8 @@ pub fn normalize_iface(s: &str) -> Option<String> {
         "e" | "et" | "eth" | "ethernet" => 'e',
         "s" | "se" | "ser" | "serial" => 's',
         "v" | "vl" | "vla" | "vlan" => 'v',
+        "w" | "wl" | "wla" | "wlan" => 'w',
+        "po" | "port" | "port-channel" | "portchannel" => 'p',
         _ => return None,
     };
     if !nums
@@ -705,6 +905,8 @@ pub fn long_iface_name(short: &str) -> String {
                 "f" => "FastEthernet",
                 "s" => "Serial",
                 "v" => "Vlan",
+                "w" => "Wlan",
+                "p" => "Port-channel",
                 _ => "Ethernet",
             };
             format!("{prefix}{rest}")
@@ -741,6 +943,10 @@ mod tests {
         assert_eq!(normalize_iface("vlan 10").as_deref(), Some("v10"));
         assert_eq!(normalize_iface("Vlan10").as_deref(), Some("v10"));
         assert_eq!(normalize_iface("se0/0/0").as_deref(), Some("s0/0/0"));
+        assert_eq!(normalize_iface("wlan0").as_deref(), Some("w0"));
+        assert_eq!(normalize_iface("Port-channel1").as_deref(), Some("p1"));
+        assert_eq!(normalize_iface("po 2").as_deref(), Some("p2"));
+        assert_eq!(long_iface_name("po1"), "Port-channel1");
         assert_eq!(normalize_iface("x0/1"), None);
         assert_eq!(normalize_iface("g"), None);
         assert_eq!(normalize_iface("g0/1x"), None);
@@ -769,6 +975,7 @@ mod tests {
         assert_eq!(Role::of(DeviceKind::Laptop), Role::Host);
         assert_eq!(Role::of(DeviceKind::SwitchL3), Role::Switch { l3: true });
         assert_eq!(Role::of(DeviceKind::Cloud), Role::Inert);
+        assert_eq!(Role::of(DeviceKind::Ap), Role::Ap);
         assert!(Role::Switch { l3: false }.is_mdix());
         assert_eq!(Role::Router.default_ttl(), 255);
         assert_eq!(Role::Host.default_ttl(), 128);

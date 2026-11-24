@@ -588,11 +588,24 @@ impl Core {
     }
 
     pub(crate) fn show_ospf_neighbors(&self, dev: &str) -> String {
+        self.ospf_neighbor_text(self.tables(dev).and_then(|t| t.ospf), false)
+    }
+
+    /// Tabla de vecinos de OSPFv2 o de OSPFv3.
+    pub(crate) fn ospf_neighbor_text(&self, t: Option<crate::api::OspfTable>, v3: bool) -> String {
         let lang = self.lang;
-        let Some(t) = self.tables(dev).and_then(|t| t.ospf) else {
+        let Some(t) = t else {
             return format!(
                 "{}\n",
-                tr(lang, "OSPF no está configurado.", "OSPF is not configured.")
+                if v3 {
+                    tr(
+                        lang,
+                        "OSPFv3 no está configurado.",
+                        "OSPFv3 is not configured.",
+                    )
+                } else {
+                    tr(lang, "OSPF no está configurado.", "OSPF is not configured.")
+                }
             );
         };
         let mut s = format!(
@@ -600,7 +613,7 @@ impl Core {
             pad(tr(lang, "Vecino", "Neighbor ID"), 17),
             pad(tr(lang, "Estado", "State"), 15),
             pad(tr(lang, "Muerto en", "Dead time"), 11),
-            pad(tr(lang, "Dirección", "Address"), 17),
+            pad(tr(lang, "Dirección", "Address"), if v3 { 27 } else { 17 }),
             tr(lang, "Interfaz", "Interface"),
         );
         if t.neighbors.is_empty() {
@@ -614,7 +627,7 @@ impl Core {
                 pad(&n.router_id, 17),
                 pad(&state, 15),
                 pad(&format!("{} s", n.dead_s), 11),
-                pad(&n.address, 17),
+                pad(&n.address, if v3 { 27 } else { 17 }),
                 n.iface
             );
         }

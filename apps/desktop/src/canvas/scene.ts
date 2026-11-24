@@ -11,7 +11,7 @@ import "pixi.js/unsafe-eval";
 import type { ThemeName } from "@netloom/design-system";
 import type { ProjectFile } from "@netloom/schema-ts";
 import { Application, Container, Graphics, Texture, TilingSprite } from "pixi.js";
-import type { Hop, LinkInfo } from "../engine/types.ts";
+import type { Hop, LinkInfo, WifiLink } from "../engine/types.ts";
 import { screenToWorld } from "./camera.ts";
 import { CameraController } from "./controller.ts";
 import { Interaction, type Overlay } from "./interaction.ts";
@@ -39,6 +39,8 @@ export interface SceneHandle {
   setReducedMotion(v: boolean): void;
   setDocument(doc: ProjectFile): void;
   setLinkStates(links: Record<string, LinkInfo>): void;
+  /** Asociaciones de radio: se dibujan como líneas de puntos. */
+  setWireless(links: WifiLink[]): void;
   setSelection(selection: string[], selectedLink: string | null): void;
   /** Tramas en vuelo y función que da el instante virtual estimado ahora. */
   setHops(hops: Hop[], now: () => number): void;
@@ -310,6 +312,10 @@ export async function createScene(opts: SceneOptions): Promise<SceneHandle> {
     },
     setLinkStates(links) {
       topology.setLinkStates(links);
+      markDirty();
+    },
+    setWireless(links) {
+      topology.setWireless(links);
       markDirty();
     },
     setSelection(selection, selectedLink) {

@@ -2,7 +2,9 @@
 import { create } from "zustand";
 
 export type Tool = "select" | "connect";
-export type BottomTab = "console" | "simulation" | "browser";
+export type BottomTab = "console" | "simulation" | "browser" | "lab";
+/** Ventana flotante abierta (solo una a la vez). */
+export type Overlay = "templates" | "export" | "palette" | "connect" | "shortcuts";
 
 interface EditorState {
   /** Dispositivos seleccionados. */
@@ -14,6 +16,7 @@ interface EditorState {
   bottomOpen: boolean;
   /** Dispositivo cuya consola está abierta. */
   consoleDevice: string | null;
+  overlay: Overlay | null;
 }
 
 interface EditorActions {
@@ -24,6 +27,7 @@ interface EditorActions {
   openBottom(tab: BottomTab): void;
   toggleBottom(): void;
   openConsole(device: string): void;
+  setOverlay(o: Overlay | null): void;
   /** Quita de la selección los elementos que ya no existen. */
   prune(devices: Set<string>, links: Set<string>): void;
 }
@@ -35,7 +39,11 @@ export const useEditor = create<EditorState & EditorActions>()((set) => ({
   bottomTab: "simulation",
   bottomOpen: true,
   consoleDevice: null,
+  overlay: null,
 
+  setOverlay(overlay) {
+    set({ overlay });
+  },
   select(ids, mode = "replace") {
     set((s) => {
       if (mode === "replace") return { selection: [...new Set(ids)], selectedLink: null };

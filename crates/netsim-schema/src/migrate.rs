@@ -11,12 +11,12 @@ use crate::SchemaError;
 /// Valor fijo del campo `format`.
 pub const FORMAT_ID: &str = "netloom-topology";
 /// Versión del formato que escribe esta aplicación.
-pub const CURRENT_SCHEMA_VERSION: u32 = 3;
+pub const CURRENT_SCHEMA_VERSION: u32 = 5;
 
 type Migration = fn(Value) -> Result<Value, SchemaError>;
 
 /// `MIGRATIONS[i]` convierte de la versión `i + 1` a la `i + 2`.
-const MIGRATIONS: &[Migration] = &[v1_to_v2, v2_to_v3];
+const MIGRATIONS: &[Migration] = &[v1_to_v2, v2_to_v3, v3_to_v4, v4_to_v5];
 
 /// v2 (Fase 2) añade VLAN, subinterfaces, SVI, DHCP, DNS y HTTP a la configuración de cada
 /// dispositivo. Los documentos v1 no tienen nada de eso: se añaden vacíos.
@@ -68,6 +68,20 @@ fn v2_to_v3(mut v: Value) -> Result<Value, SchemaError> {
     Ok(v)
 }
 
+/// v4 (Fase 4) añade la actividad opcional `lab`. Un documento v3 no tiene ninguna y no
+/// necesita cambios.
+#[allow(clippy::unnecessary_wraps)]
+fn v3_to_v4(v: Value) -> Result<Value, SchemaError> {
+    Ok(v)
+}
+
+/// v5 (Fase 5) añade IPv6, OSPFv3, EtherChannel e inalámbrico. Todo es opcional o tiene
+/// valor por defecto, así que un documento v4 se abre sin cambios.
+#[allow(clippy::unnecessary_wraps)]
+fn v4_to_v5(v: Value) -> Result<Value, SchemaError> {
+    Ok(v)
+}
+
 // Garantiza en compilación que cada versión anterior a la actual tiene su migración.
 const _: () = assert!(MIGRATIONS.len() + 1 == CURRENT_SCHEMA_VERSION as usize);
 
@@ -108,7 +122,7 @@ mod tests {
 
     #[test]
     fn current_version_passes_through_unchanged() {
-        let v = json!({"format": FORMAT_ID, "schemaVersion": 3, "extra": [1, 2]});
+        let v = json!({"format": FORMAT_ID, "schemaVersion": 5, "extra": [1, 2]});
         assert_eq!(migrate_value(v.clone()), Ok(v));
     }
 
@@ -130,7 +144,7 @@ mod tests {
             "links": {}, "annotations": {}, "groups": {}
         });
         let v2 = migrate_value(v1).expect("migra");
-        assert_eq!(v2["schemaVersion"], 3);
+        assert_eq!(v2["schemaVersion"], CURRENT_SCHEMA_VERSION);
         let cfg = &v2["devices"]["d"]["config"];
         assert_eq!(cfg["ipRouting"], false);
         assert_eq!(cfg["vlans"], json!([]));
@@ -142,7 +156,7 @@ mod tests {
 
     /// Un archivo real de la Fase 2 (v2) gana STP por defecto, ACL y NAT vacíos.
     #[test]
-    fn v2_file_migrates_to_v3() {
+    fn v2_file_migrates_to_current() {
         let v2 = json!({
             "format": FORMAT_ID, "schemaVersion": 2, "appVersion": "0.2.0",
             "meta": {"id": "p", "title": "", "createdAt": "x", "updatedAt": "x", "locale": "es"},
@@ -159,7 +173,7 @@ mod tests {
             "links": {}, "annotations": {}, "groups": {}
         });
         let v3 = migrate_value(v2).expect("migra");
-        assert_eq!(v3["schemaVersion"], 3);
+        assert_eq!(v3["schemaVersion"], CURRENT_SCHEMA_VERSION);
         let cfg = &v3["devices"]["s"]["config"];
         assert_eq!(cfg["stp"], json!({"mode": "rstp", "priority": 32768}));
         assert_eq!(cfg["acls"], json!([]));
@@ -168,6 +182,47 @@ mod tests {
         assert_eq!(c.vlans.len(), 1);
         assert_eq!(c.nat, crate::NatConfig::default());
         assert!(c.rip.is_none() && c.ospf.is_none());
+    }
+
+    /// Un archivo real de la Fase 3 (v3, el ejemplo del triángulo STP) se abre sin cambios
+    /// de contenido y sin actividad.
+    #[test]
+    fn v3_file_migrates_to_v4() {
+        let text = include_str!("../../../examples/fase3-stp.nlt");
+        let mut v3: Value = serde_json::from_str(text).expect("json");
+        v3["schemaVersion"] = json!(3);
+        let v4 = migrate_value(v3.clone()).expect("migra");
+        assert_eq!(v4["schemaVersion"], CURRENT_SCHEMA_VERSION);
+        v3["schemaVersion"] = json!(CURRENT_SCHEMA_VERSION);
+        assert_eq!(v4, v3);
+        let p = crate::parse_project(&v4.to_string()).expect("parsea");
+        assert!(p.lab.is_none());
+    }
+
+    /// Un archivo real de la Fase 4 (v4, el laboratorio de OSPF) se abre igual y sin nada
+    /// de la Fase 5 activado.
+    #[test]
+    fn v4_file_migrates_to_v5() {
+        let text = include_str!("../../../examples/lab-ospf.nlt");
+        let mut v4: Value = serde_json::from_str(text).expect("json");
+        v4["schemaVersion"] = json!(4);
+        let v5 = migrate_value(v4.clone()).expect("migra");
+        assert_eq!(v5["schemaVersion"], 5);
+        v4["schemaVersion"] = json!(5);
+        assert_eq!(v5, v4);
+        let p = crate::parse_project(&v5.to_string()).expect("parsea");
+        assert!(p.lab.is_some());
+        for d in p.devices.values() {
+            assert!(
+                !d.config.ipv6_routing && d.config.ospfv3.is_none() && d.config.wireless.is_none()
+            );
+            assert!(
+                d.config
+                    .interfaces
+                    .values()
+                    .all(|i| i.ipv6.is_none() && i.channel_group.is_none())
+            );
+        }
     }
 
     #[test]

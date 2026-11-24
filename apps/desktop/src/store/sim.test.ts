@@ -87,6 +87,7 @@ describe("estado de simulación", () => {
           processed: 2,
           inflight: [hop(9, 10)],
           links: [{ link: "l2", state: "down", reason: "admin-down" }],
+          wireless: [],
         }),
       ],
       clock: clock({ processed: 2 }),
@@ -125,6 +126,10 @@ describe("estado de simulación", () => {
       stp: true,
       rip: true,
       ospf: true,
+      icmpv6: true,
+      ndp: true,
+      lacp: true,
+      wlan: true,
     });
     useSim.getState().reset();
     expect(useSim.getState().generation).toBe(g + 1);
@@ -136,5 +141,30 @@ describe("estado de simulación", () => {
     expect(virtualRate(clock({ playing: false }), 700)).toBe(0);
     expect(virtualRate(clock({ hasInflight: false }), 700)).toBe(0);
     expect(virtualRate(clock({ hasInflight: true }), 700)).toBeCloseTo(1_000_000 / 700);
+  });
+});
+
+describe("asociaciones inalámbricas", () => {
+  it("se sustituyen con cada evento y con la sincronización", () => {
+    const st = useSim.getState();
+    const link = { link: "wifi:nb", station: "nb", ap: "ap", state: "negotiating" as const };
+    st.ingest({ events: [ev({ t: "wireless", links: [link] })], clock: clock() });
+    expect(useSim.getState().wireless).toEqual([link]);
+    st.ingest({
+      events: [
+        ev({
+          t: "sync",
+          nowNs: 1,
+          processed: 0,
+          inflight: [],
+          links: [],
+          wireless: [{ ...link, state: "down", reason: "wifi-auth-failed" }],
+        }),
+      ],
+      clock: clock(),
+    });
+    expect(useSim.getState().wireless[0]?.reason).toBe("wifi-auth-failed");
+    st.reset();
+    expect(useSim.getState().wireless).toEqual([]);
   });
 });

@@ -1029,11 +1029,12 @@ fn cli_configures_rip_and_ospf() {
         &[
             "conf t",
             "router ospf 1",
-            "network 10.0.0.0 0.255.255.255 area 1",
+            "network 10.0.0.0 0.255.255.255 area x",
             "end",
         ],
     );
-    assert!(out.contains("área 0"), "{out}");
+    // Las áreas distintas de 0 se admiten desde la Fase 5; un valor que no es área, no.
+    assert!(out.contains("Área no válida"), "{out}");
 
     let out = cli(
         &mut e,

@@ -1,4 +1,5 @@
 import {
+  ApGlyph,
   CableIcon,
   type IconProps,
   LaptopGlyph,
@@ -25,6 +26,7 @@ const DEVICES: { kind: PlaceableKind; Icon: ComponentType<IconProps> }[] = [
   { kind: "switch-l2", Icon: SwitchGlyph },
   { kind: "switch-l3", Icon: MlSwitchGlyph },
   { kind: "router", Icon: RouterGlyph },
+  { kind: "ap", Icon: ApGlyph },
 ];
 
 const TOOLS: { tool: Tool; Icon: ComponentType<IconProps>; key: string }[] = [
@@ -33,7 +35,7 @@ const TOOLS: { tool: Tool; Icon: ComponentType<IconProps>; key: string }[] = [
 ];
 
 /** Coloca el dispositivo en el centro de la vista, desplazado si ya hay otro allí. */
-function addAtCenter(kind: PlaceableKind): void {
+export function addAtCenter(kind: PlaceableKind): void {
   const center = useCanvas.getState().commands?.viewCenter() ?? { x: 0, y: 0 };
   const taken = Object.values(useDocument.getState().doc.devices).map((d) => d.position);
   const pos = { ...center };

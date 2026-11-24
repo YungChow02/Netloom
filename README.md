@@ -2,9 +2,11 @@
 
 Simulador visual de redes de escritorio: arrastra dispositivos, conéctalos, configúralos y observa cómo viajan los paquetes.
 
-> **Estado: Fase 3 (enrutamiento dinámico y seguridad básica).** STP y RSTP, RIPv2, OSPF de área única, ACL estándar y extendidas, y NAT estático, dinámico y PAT, sobre lo de la Fase 2: PC, portátil, servidor, switch, switch L3 y router; cables de cobre, fibra y serie; Ethernet, 802.1Q, ARP, IPv4, ICMP, UDP, TCP, DHCP (con relay), DNS y HTTP; VLAN, trunks, router-on-a-stick y SVI; navegador simulado; consola CLI y símbolo del sistema; modo simulación con sobres animados, línea de tiempo e inspector por capas; guardar, abrir, autoguardado y deshacer/rehacer. Detalle y limitaciones en [docs/fase-3.md](docs/fase-3.md), [docs/fase-2.md](docs/fase-2.md) y [docs/fase-1.md](docs/fase-1.md); plan completo en [docs/00-arquitectura.md](docs/00-arquitectura.md).
+> **Estado: Fase 5 (ampliación de protocolos).** IPv6 (estático, EUI-64, SLAAC y OSPFv3), OSPF multiárea, EtherChannel con LACP y red inalámbrica simplificada (punto de acceso, SSID y WPA2-PSK), sobre lo de la Fase 4: laboratorios con objetivos que se corrigen solos y puntuación, editor de actividades, plantillas, exportación a PNG, SVG y PDF, tutorial interactivo, paleta de comandos (`Ctrl+K`) y uso completo con teclado, sobre lo de la Fase 3: STP y RSTP, RIPv2, OSPF de área única, ACL estándar y extendidas, y NAT estático, dinámico y PAT, sobre lo de la Fase 2: PC, portátil, servidor, switch, switch L3 y router; cables de cobre, fibra y serie; Ethernet, 802.1Q, ARP, IPv4, ICMP, UDP, TCP, DHCP (con relay), DNS y HTTP; VLAN, trunks, router-on-a-stick y SVI; navegador simulado; consola CLI y símbolo del sistema; modo simulación con sobres animados, línea de tiempo e inspector por capas; guardar, abrir, autoguardado y deshacer/rehacer. Detalle y limitaciones en [docs/fase-5.md](docs/fase-5.md), [docs/fase-4.md](docs/fase-4.md), [docs/fase-3.md](docs/fase-3.md), [docs/fase-2.md](docs/fase-2.md) y [docs/fase-1.md](docs/fase-1.md); plan completo en [docs/00-arquitectura.md](docs/00-arquitectura.md).
 
 ## Primeros pasos en la app
+
+La primera vez que abres Netloom se ofrece un **tutorial** que comprueba cada paso por ti; también está en el botón **Tutorial**. Estos son los mismos pasos:
 
 1. Arrastra un **PC**, un **switch** y otro **PC** desde la izquierda (o haz clic para añadirlos en el centro).
 2. Elige la herramienta **Cable** (`C`) y haz clic en dos dispositivos: se eligen los puertos libres y el cable correcto.
@@ -16,10 +18,21 @@ Para ver DHCP, DNS y web entre VLAN, abre [`examples/fase2-campus.nlt`](examples
 
 Para la Fase 3 hay tres ejemplos: [`examples/fase3-stp.nlt`](examples/fase3-stp.nlt) (árbol de expansión), [`examples/fase3-ospf.nlt`](examples/fase3-ospf.nlt) (OSPF) y [`examples/fase3-acl-nat.nlt`](examples/fase3-acl-nat.nlt) (ACL y NAT). Corta un cable en modo **Simulación** para ver la reconvergencia en la línea de tiempo.
 
+Para la Fase 5 hay tres ejemplos más: [`examples/fase5-ipv6.nlt`](examples/fase5-ipv6.nlt) (IPv6 en doble pila y OSPF multiárea), [`examples/fase5-etherchannel.nlt`](examples/fase5-etherchannel.nlt) (LACP) y [`examples/fase5-wifi.nlt`](examples/fase5-wifi.nlt) (un portátil con la clave buena y otro con la mala).
+
+Para practicar con nota, pulsa **Plantillas** y abre un laboratorio ([LAN básica](examples/lab-lan.nlt), [OSPF](examples/lab-ospf.nlt) [ACL](examples/lab-acl.nlt) o [IPv6](examples/lab-ipv6.nlt)). En la pestaña **Actividad**, **Comprobar** puntúa cada objetivo y explica lo que falta. **Editar** permite preparar una actividad propia en cualquier proyecto.
+
 ### Atajos
 
 | Atajo                                 | Acción                              |
 | ------------------------------------- | ----------------------------------- |
+| `Ctrl+K`                              | Paleta de comandos                  |
+| `F1` o `?`                            | Todos los atajos                    |
+| `Ctrl+E`                              | Exportar imagen (PNG, SVG, PDF)     |
+| `.` / `,`                             | Equipo siguiente / anterior         |
+| Flechas (con selección)               | Mover la selección (`Mayús` ×5)     |
+| `Intro`                               | Consola del equipo seleccionado     |
+| `L`                                   | Conectar dos equipos con teclado    |
 | `V` / `C`                             | Herramienta Seleccionar / Cable     |
 | `Supr`                                | Borrar la selección                 |
 | `Ctrl+A`                              | Seleccionar todo                    |
@@ -40,7 +53,9 @@ Fase 2: `interface g0/0.10` · `encapsulation dot1q <vlan>` · `interface vlan <
 
 Fase 3: `spanning-tree mode stp|rapid-pvst` · `spanning-tree vlan 1 priority <n>` · `spanning-tree portfast` · `router rip` · `router ospf <proceso>` · `network <red> [<comodín> area 0]` · `passive-interface <iface>` · `router-id <ip>` · `ip ospf cost <n>` · `access-list <n> permit|deny …` · `ip access-list standard|extended <nombre>` · `ip access-group <acl> in|out` · `ip nat inside|outside` · `ip nat pool …` · `ip nat inside source list|static …` · `show spanning-tree` · `show ip protocols` · `show ip ospf neighbor` · `show access-lists` · `show ip nat translations`
 
-En los PC, portátiles y servidores: `ipconfig` · `ipconfig /renew` · `ipconfig /release` · `ping <ip|nombre> [-n N]` · `nslookup <nombre>` · `arp -a` · `arp -d` · `help` · `cls`.
+Fase 5: `ipv6 unicast-routing` · `ipv6 address <dir>/<len> [eui-64]` · `ipv6 address autoconfig` · `ipv6 enable` · `ipv6 route <prefijo> <siguiente-salto>` · `ipv6 router ospf <n>` · `ipv6 ospf <n> area <a>` · `network <red> <comodín> area <a>` (cualquier área) · `channel-group <n> mode active|passive|on` · `show ipv6 interface brief` · `show ipv6 route` · `show ipv6 neighbors` · `show ipv6 ospf neighbor` · `show etherchannel summary` · `ping <ipv6>`
+
+En los PC, portátiles y servidores: `ipconfig` · `ipconfig /renew` · `ipconfig /release` · `ping <ip|ipv6|nombre> [-n N]` · `nslookup <nombre>` · `arp -a` · `arp -d` · `help` · `cls`.
 
 ## Requisitos
 
@@ -105,11 +120,11 @@ examples/              Proyectos de ejemplo (scripts/gen-examples.mjs los regene
 
 ## Uso del lienzo
 
-| Acción            | Ratón / trackpad                                     | Teclado (con el lienzo enfocado) |
-| ----------------- | ---------------------------------------------------- | -------------------------------- |
-| Desplazar         | Arrastrar (botón izquierdo o central), Mayús + rueda | Flechas (Mayús = ×4)             |
-| Zoom              | Rueda o pellizco, hacia el cursor                    | `+` / `-`                        |
-| Restablecer vista | Botón ⛶ de la barra de estado                        | `0`                              |
+| Acción            | Ratón / trackpad                                     | Teclado (con el lienzo enfocado)   |
+| ----------------- | ---------------------------------------------------- | ---------------------------------- |
+| Desplazar         | Arrastrar (botón izquierdo o central), Mayús + rueda | Flechas sin selección (Mayús = ×4) |
+| Zoom              | Rueda o pellizco, hacia el cursor                    | `+` / `-`                          |
+| Restablecer vista | Botón ⛶ de la barra de estado                        | `0`                                |
 
 El botón con el icono de insecto, en la barra superior, provoca un error de prueba en el lienzo para comprobar que la aplicación se recupera sin cerrarse.
 

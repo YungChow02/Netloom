@@ -13,7 +13,14 @@ import type {
   ProjectFile,
 } from "@netloom/schema-ts";
 
-export type PlaceableKind = "pc" | "laptop" | "server" | "switch-l2" | "switch-l3" | "router";
+export type PlaceableKind =
+  | "pc"
+  | "laptop"
+  | "server"
+  | "switch-l2"
+  | "switch-l3"
+  | "router"
+  | "ap";
 export const PLACEABLE: PlaceableKind[] = [
   "pc",
   "laptop",
@@ -21,6 +28,7 @@ export const PLACEABLE: PlaceableKind[] = [
   "switch-l2",
   "switch-l3",
   "router",
+  "ap",
 ];
 
 interface PortSpec {
@@ -53,7 +61,12 @@ const switchPorts = (): PortSpec[] => [
 
 export const MODELS: Record<PlaceableKind, Model> = {
   pc: { kind: "pc", model: "PC-1", prefix: "PC", ports: [copper("eth0", 1000)] },
-  laptop: { kind: "laptop", model: "NB-1", prefix: "Laptop", ports: [copper("eth0", 1000)] },
+  laptop: {
+    kind: "laptop",
+    model: "NB-1",
+    prefix: "Laptop",
+    ports: [copper("eth0", 1000), port("wlan0", "wireless", 300)],
+  },
   server: { kind: "server", model: "SRV-1", prefix: "Server", ports: [copper("eth0", 1000)] },
   "switch-l2": { kind: "switch-l2", model: "S-24", prefix: "SW", ports: switchPorts() },
   "switch-l3": { kind: "switch-l3", model: "S-24L3", prefix: "MLS", ports: switchPorts() },
@@ -68,6 +81,12 @@ export const MODELS: Record<PlaceableKind, Model> = {
       port("s0/0/0", "serial", 2),
       port("s0/0/1", "serial", 2),
     ],
+  },
+  ap: {
+    kind: "ap",
+    model: "AP-1",
+    prefix: "AP",
+    ports: [copper("eth0", 1000), port("wlan0", "wireless", 300)],
   },
 };
 
@@ -121,7 +140,7 @@ function defaultConfig(kind: PlaceableKind, hostname: string, ports: PortSpec[])
   if (kind === "router") {
     // Como en el hardware real, las interfaces de un router empiezan apagadas.
     for (const p of ports) interfaces[p.name] = { shutdown: true };
-  } else if (kind === "pc" || kind === "laptop" || kind === "server") {
+  } else if (kind === "pc" || kind === "laptop" || kind === "server" || kind === "ap") {
     for (const p of ports) interfaces[p.name] = { shutdown: false };
   }
   return {
@@ -129,6 +148,10 @@ function defaultConfig(kind: PlaceableKind, hostname: string, ports: PortSpec[])
     interfaces,
     staticRoutes: [],
     ipRouting: false,
+    ipv6Routing: false,
+    ipv6Routes: [],
+    // Un punto de acceso nuevo emite una red abierta con un nombre reconocible.
+    ...(kind === "ap" ? { wireless: { ssid: "Netloom", security: "open" as const } } : {}),
     vlans: [],
     subinterfaces: [],
     vlanInterfaces: [],
@@ -191,6 +214,8 @@ export function cableForMedia(media: PortMedia, a: DeviceKind, b: DeviceKind): C
 
 /** Cables que encajan en un par de puertos del medio dado (para el inspector). */
 export function cablesForMedia(media: PortMedia): CableKind[] {
+  // La radio no lleva cable: los clientes se asocian solos al punto de acceso.
+  if (media === "wireless") return [];
   if (media === "fiber") return ["fiber"];
   if (media === "serial") return ["serial-dce-dte"];
   return ["copper-straight", "copper-cross"];
@@ -208,8 +233,10 @@ export function usedPorts(links: Iterable<Link>): Set<string> {
 /** Primer puerto libre de un dispositivo (opcionalmente de un medio), o null. */
 export function freePort(device: Device, used: Set<string>, media?: PortMedia): string | null {
   return (
-    device.ports.find((p) => !used.has(`${device.id}|${p.id}`) && (!media || p.media === media))
-      ?.id ?? null
+    device.ports.find(
+      (p) =>
+        !used.has(`${device.id}|${p.id}`) && (media ? p.media === media : p.media !== "wireless"),
+    )?.id ?? null
   );
 }
 
@@ -236,7 +263,7 @@ export function newProject(locale: "es" | "en", title: string, appVersion: strin
   globalThis.crypto.getRandomValues(seed);
   return {
     format: "netloom-topology",
-    schemaVersion: 3,
+    schemaVersion: 5,
     appVersion,
     meta: { id: newId("p"), title, createdAt: now, updatedAt: now, locale },
     sim: { seed: Array.from(seed, (v) => v.toString(16)).join(""), speed: 1 },
@@ -254,6 +281,8 @@ export function emptyConfig(hostname: string): DeviceConfig {
     interfaces: {},
     staticRoutes: [],
     ipRouting: false,
+    ipv6Routing: false,
+    ipv6Routes: [],
     vlans: [],
     subinterfaces: [],
     vlanInterfaces: [],

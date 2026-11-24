@@ -56,7 +56,8 @@ pub enum LinkStatus {
 pub struct LinkInfo {
     pub link: String,
     pub state: LinkStatus,
-    /// Motivo si está caído: "admin-down", "powered-off", "wrong-cable", "media-mismatch".
+    /// Motivo si está caído: "admin-down", "powered-off", "wrong-cable", "media-mismatch",
+    /// "wireless-auto", "wifi-auth-failed", "wifi-security-mismatch".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
     /// Estado del árbol de expansión en cada extremo, si es un switch:
@@ -142,6 +143,11 @@ pub enum Out {
         processed: u64,
         inflight: Vec<Hop>,
         links: Vec<LinkInfo>,
+        wireless: Vec<WifiLinkInfo>,
+    },
+    /// Enlaces de radio actuales (cambian con la configuración y las posiciones).
+    Wireless {
+        links: Vec<WifiLinkInfo>,
     },
     /// Resultado de una carga del navegador. Si falla, `error` es un código estable
     /// ("dns-nx", "dns-timeout", "no-dns", "refused", "prohibited", "timeout", "no-route",
@@ -225,6 +231,113 @@ pub struct DeviceTables {
     pub acls: Vec<AclView>,
     /// Traducciones NAT.
     pub nat: Vec<NatRow>,
+    /// Proceso OSPFv3.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ospf3: Option<OspfTable>,
+    /// Interfaces con IPv6.
+    pub ipv6: Vec<Iface6Row>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gateway6: Option<String>,
+    pub routes6: Vec<RouteRow>,
+    /// Caché de vecinos IPv6.
+    pub neighbors6: Vec<Nd6Row>,
+    /// EtherChannel.
+    pub channels: Vec<ChannelRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wireless: Option<WirelessView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Addr6Row {
+    pub address: String,
+    pub prefix_len: u8,
+    /// "link-local", "manual", "eui-64" o "slaac".
+    pub origin: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Iface6Row {
+    pub name: String,
+    pub addresses: Vec<Addr6Row>,
+    pub up: bool,
+    pub slaac: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Nd6Row {
+    pub ip: String,
+    pub mac: String,
+    pub port: String,
+    pub router: bool,
+    pub age_s: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelPortRow {
+    pub port: String,
+    /// "P" agregado, "I" independiente, "s" suspendido, "D" caído.
+    pub flag: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelRow {
+    pub group: u16,
+    /// LACP (si no, `mode on`).
+    pub lacp: bool,
+    /// Algún miembro agregado y activo.
+    pub up: bool,
+    pub ports: Vec<ChannelPortRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiLinkInfo {
+    pub link: String,
+    pub station: String,
+    pub ap: String,
+    pub state: LinkStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiClientRow {
+    pub device: String,
+    pub mac: String,
+    pub state: LinkStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+}
+
+/// Estado inalámbrico: el de un punto de acceso (con sus clientes) o el de un cliente.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WirelessView {
+    pub ssid: String,
+    /// "open" o "wpa2-psk".
+    pub security: &'static str,
+    /// Cliente: punto de acceso al que se asocia.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ap: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<LinkStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+    pub clients: Vec<WifiClientRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OspfAreaRow {
+    pub area: u32,
+    pub router_lsas: u32,
+    pub summary_lsas: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -263,9 +376,12 @@ pub struct NatRow {
 pub struct OspfTable {
     pub process_id: u16,
     pub router_id: String,
+    /// Router frontera de área.
+    pub abr: bool,
     pub neighbors: Vec<OspfNeighborRow>,
-    /// LSA en la base de datos.
+    /// LSA en la base de datos (todas las áreas).
     pub lsas: u32,
+    pub areas: Vec<OspfAreaRow>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -274,6 +390,7 @@ pub struct OspfNeighborRow {
     pub router_id: String,
     pub address: String,
     pub iface: String,
+    pub area: u32,
     /// "init" o "full".
     pub state: &'static str,
     /// "DR", "BDR", "DROTHER" o "-" en enlaces punto a punto.

@@ -4,7 +4,20 @@
  */
 import type { Device, DeviceConfig, Link } from "@netloom/schema-ts";
 
-export type Protocol = "arp" | "icmp" | "dhcp" | "dns" | "tcp" | "http" | "stp" | "rip" | "ospf";
+export type Protocol =
+  | "arp"
+  | "icmp"
+  | "dhcp"
+  | "dns"
+  | "tcp"
+  | "http"
+  | "stp"
+  | "rip"
+  | "ospf"
+  | "icmpv6"
+  | "ndp"
+  | "lacp"
+  | "wlan";
 export const PROTOCOLS: Protocol[] = [
   "arp",
   "icmp",
@@ -15,6 +28,10 @@ export const PROTOCOLS: Protocol[] = [
   "stp",
   "rip",
   "ospf",
+  "icmpv6",
+  "ndp",
+  "lacp",
+  "wlan",
 ];
 /** Estado del árbol de expansión en un extremo de cable. */
 export type StpPortState =
@@ -31,7 +48,20 @@ export type LinkDownReason =
   | "wrong-cable"
   | "media-mismatch"
   | "missing-device"
-  | "pending";
+  | "pending"
+  | "wireless-auto"
+  | "wifi-auth-failed"
+  | "wifi-security-mismatch"
+  | "wifi-no-ap";
+
+/** Asociación de radio entre una estación y su punto de acceso (id `wifi:<estación>`). */
+export interface WifiLink {
+  link: string;
+  station: string;
+  ap: string;
+  state: LinkStatus;
+  reason?: LinkDownReason;
+}
 
 export interface LinkInfo {
   link: string;
@@ -78,7 +108,15 @@ export type EngineOut =
   | { t: "terminal"; device: string; text: string }
   | { t: "terminal-state"; device: string; prompt: string; busy: boolean }
   | { t: "config-changed"; device: string; config: DeviceConfig }
-  | { t: "sync"; nowNs: number; processed: number; inflight: Hop[]; links: LinkInfo[] }
+  | {
+      t: "sync";
+      nowNs: number;
+      processed: number;
+      inflight: Hop[];
+      links: LinkInfo[];
+      wireless: WifiLink[];
+    }
+  | { t: "wireless"; links: WifiLink[] }
   | {
       t: "browser";
       device: string;
@@ -87,6 +125,19 @@ export type EngineOut =
       body?: string | null;
       error?: BrowserError | null;
     };
+
+/** Resultado de comprobar una actividad (`lab.rs`). */
+export interface LabReport {
+  results: {
+    id: string;
+    passed: boolean;
+    points: number;
+    /** Motivo, traducible con `lab.detail.<code>` y los argumentos {{0}}, {{1}}… */
+    detail?: { code: string; args: string[] };
+  }[];
+  score: number;
+  total: number;
+}
 
 /** Motivos de fallo del navegador (claves de traducción `browser.error.*`). */
 export type BrowserError =
@@ -115,17 +166,37 @@ export interface Completion {
   options: string[];
 }
 
+export interface RouteRow {
+  code: "C" | "S" | "R" | "O" | "O IA";
+  prefix: string;
+  nextHop?: string;
+  port?: string;
+  distance?: number;
+  metric?: number;
+}
+
+export interface OspfTable {
+  processId: number;
+  routerId: string;
+  /** Router frontera de área. */
+  abr: boolean;
+  neighbors: {
+    routerId: string;
+    address: string;
+    iface: string;
+    area: number;
+    state: "init" | "full";
+    role: string;
+    deadS: number;
+  }[];
+  lsas: number;
+  areas: { area: number; routerLsas: number; summaryLsas: number }[];
+}
+
 export interface DeviceTables {
   macTable: { vlan: number; mac: string; port: string; ageS: number }[];
   arp: { ip: string; mac: string; port: string; ageS: number }[];
-  routes: {
-    code: "C" | "S" | "R" | "O";
-    prefix: string;
-    nextHop?: string;
-    port?: string;
-    distance?: number;
-    metric?: number;
-  }[];
+  routes: RouteRow[];
   interfaces: { name: string; ip?: string; prefixLen?: number; dhcp: boolean; up: boolean }[];
   gateway?: string;
   dns?: string;
@@ -147,18 +218,34 @@ export interface DeviceTables {
       edge: boolean;
     }[];
   };
-  ospf?: {
-    processId: number;
-    routerId: string;
-    neighbors: {
-      routerId: string;
+  ospf?: OspfTable;
+  ospf3?: OspfTable;
+  ipv6: {
+    name: string;
+    addresses: {
       address: string;
-      iface: string;
-      state: "init" | "full";
-      role: string;
-      deadS: number;
+      prefixLen: number;
+      origin: "link-local" | "manual" | "eui-64" | "slaac";
     }[];
-    lsas: number;
+    up: boolean;
+    slaac: boolean;
+  }[];
+  gateway6?: string;
+  routes6: RouteRow[];
+  neighbors6: { ip: string; mac: string; port: string; router: boolean; ageS: number }[];
+  channels: {
+    group: number;
+    lacp: boolean;
+    up: boolean;
+    ports: { port: string; flag: "P" | "I" | "s" | "D" }[];
+  }[];
+  wireless?: {
+    ssid: string;
+    security: "open" | "wpa2-psk";
+    ap?: string;
+    state?: LinkStatus;
+    reason?: LinkDownReason;
+    clients: { device: string; mac: string; state: LinkStatus; reason?: LinkDownReason }[];
   };
   acls: {
     name: string;

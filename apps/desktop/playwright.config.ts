@@ -16,6 +16,17 @@ export default defineConfig({
   reporter: CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: "http://localhost:4173",
+    // El tutorial se ofrece en el primer arranque; las pruebas lo dan por visto (la de la
+    // Fase 4 lo prueba aparte con un almacenamiento vacío).
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://localhost:4173",
+          localStorage: [{ name: "netloom.tutorialSeen", value: "1" }],
+        },
+      ],
+    },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

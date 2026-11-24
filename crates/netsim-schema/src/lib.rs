@@ -79,6 +79,48 @@ mod tests {
     }
 
     #[test]
+    fn lab_roundtrips_with_tagged_checks() {
+        let mut p = sample();
+        p.lab = Some(LabDefinition {
+            title: "LAN".into(),
+            instructions: "Conecta los dos PC.".into(),
+            objectives: vec![
+                LabObjective {
+                    id: "a".into(),
+                    description: "Dos PC".into(),
+                    points: 1,
+                    check: LabCheck::DeviceCount {
+                        kind: DeviceKind::Pc,
+                        min: 2,
+                    },
+                },
+                LabObjective {
+                    id: "b".into(),
+                    description: "Web".into(),
+                    points: 2,
+                    check: LabCheck::Web {
+                        from: "PC1".into(),
+                        url: "http://web.lab".into(),
+                        contains: None,
+                    },
+                },
+            ],
+        });
+        let json = to_json_pretty(&p).expect("serializa");
+        assert!(json.contains("\"type\": \"device-count\""));
+        assert!(!json.contains("contains"));
+        assert_eq!(parse_project(&json).expect("parsea"), p);
+        let mut dup = p.clone();
+        if let Some(l) = dup.lab.as_mut() {
+            l.objectives[1].id = "a".into();
+        }
+        assert_eq!(
+            validate(&dup).iter().map(|i| i.code).collect::<Vec<_>>(),
+            ["duplicate-objective"]
+        );
+    }
+
+    #[test]
     fn serialized_keys_are_camel_case() {
         let json = to_json_pretty(&sample()).expect("serializa");
         assert!(json.contains(&format!("\"schemaVersion\": {CURRENT_SCHEMA_VERSION}")));

@@ -39,6 +39,27 @@ fn write_project(path: String, contents: String) -> Result<(), String> {
     })
 }
 
+/// Formatos que la UI puede exportar (la ruta viene del diálogo de guardar).
+const EXPORT_EXTENSIONS: [&str; 3] = ["png", "svg", "pdf"];
+
+// Tauri deserializa los argumentos en valores propios: no pueden ser referencias.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn write_export(path: String, contents: Vec<u8>) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    let ok = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXPORT_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if !ok {
+        return Err("extensión no permitida".into());
+    }
+    files::write_atomic(&p, &contents).map_err(|e| {
+        log::error!("no se pudo exportar {path}: {e}");
+        e.to_string()
+    })
+}
+
 // Tauri deserializa los argumentos en valores propios: no pueden ser referencias.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
@@ -126,6 +147,7 @@ pub fn run() {
             app_info,
             read_project,
             write_project,
+            write_export,
             autosave_write,
             autosave_read,
             autosave_clear

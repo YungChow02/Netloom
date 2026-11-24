@@ -1,3 +1,5 @@
 # En las pruebas, `expect`/`unwrap` documentan la precondición y fallan con un mensaje claro.
 allow-expect-in-tests = true
 allow-unwrap-in-tests = true
+# Nombres de protocolos que aparecen tal cual en la documentación.
+doc-valid-idents = ["OSPFv2", "OSPFv3", "EtherChannel", "ICMPv6", "IPv4", "IPv6", "WPA2", "..", "PixiJS"]

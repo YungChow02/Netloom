@@ -18,7 +18,7 @@
     }
   },
   "canvas": {
-    "label": "Lienzo de topología. Rueda para hacer zoom, botón central o Espacio y arrastrar para desplazarte, flechas para moverte, Supr para borrar.",
+    "label": "Lienzo de topología. Punto (.) y coma (,) recorren los equipos, las flechas mueven la selección o la vista, Intro abre la consola, L conecta, Supr borra y ? muestra todos los atajos.",
     "emptyTitle": "Tu topología aparecerá aquí",
     "emptyHint": "Arrastra un PC, un switch o un router desde la izquierda. Con la herramienta Cable (C), haz clic en dos dispositivos para unirlos.",
     "zoomIn": "Acercar",
@@ -178,7 +178,11 @@
       "wrong-cable": "tipo de cable incorrecto",
       "media-mismatch": "el cable no encaja en esos puertos",
       "missing-device": "falta un extremo",
-      "pending": "iniciando"
+      "pending": "iniciando",
+      "wireless-auto": "la radio no usa cable",
+      "wifi-auth-failed": "clave incorrecta",
+      "wifi-security-mismatch": "seguridad distinta",
+      "wifi-no-ap": "ningún punto de acceso al alcance"
     }
   },
   "cable": {
@@ -221,7 +225,8 @@
     "console": "Consola",
     "collapse": "Ocultar panel",
     "expand": "Mostrar panel",
-    "browser": "Navegador"
+    "browser": "Navegador",
+    "lab": "Actividad"
   },
   "file": {
     "untitled": "Sin título",
@@ -275,7 +280,11 @@
     "rip": "cambiar RIP",
     "ospf": "cambiar OSPF",
     "acl": "cambiar ACL",
-    "nat": "cambiar NAT"
+    "nat": "cambiar NAT",
+    "lab": "editar actividad",
+    "ipv6": "cambiar IPv6",
+    "channel": "cambiar EtherChannel",
+    "wireless": "cambiar red inalámbrica"
   },
   "field": {
     "dstMac": "MAC destino",
@@ -418,7 +427,7 @@
     "ospf-hello-sent": "Envía un hello OSPF por {{0}}.",
     "ospf-lsu-sent": "Envía {{1}} LSA por {{0}} (LS update).",
     "ospf-spf": "Recalcula SPF: {{0}} rutas OSPF.",
-    "ospf-area-mismatch": "Hello del área {{0}}: solo se admite el área 0, lo descarta.",
+    "ospf-area-mismatch": "Hello del área {{0}}, pero esta interfaz está en el área {{1}}: lo descarta.",
     "ospf-duplicate-rid": "Llega un paquete con su propio router-id ({{0}}): lo descarta.",
     "ospf-hello-mismatch": "La máscara o los temporizadores del hello de {{0}} no coinciden: no forma adyacencia.",
     "ospf-new-neighbor": "Nuevo vecino OSPF {{0}} en {{1}} (INIT).",
@@ -429,7 +438,44 @@
     "acl-denied": "La ACL {{0}} ({{1}} en {{2}}) lo deniega: {{3}}. Avisa al origen.",
     "nat-exhausted": "NAT sin direcciones libres para {{0}}: descarta y avisa al origen.",
     "nat-translate-in": "NAT: cambia el destino {{0}} por {{1}}.",
-    "nat-translate-out": "NAT: cambia el origen {{0}} por {{1}}."
+    "nat-translate-out": "NAT: cambia el origen {{0}} por {{1}}.",
+    "nd-ns-sent": "Pregunta por la MAC de {{0}} con una solicitud de vecino (intento {{1}}).",
+    "nd-failed": "Nadie responde por {{0}}: descarta los paquetes en espera.",
+    "ipv6-off": "IPv6 no está activo en esta interfaz: lo descarta.",
+    "ipv6-link-local-scope": "{{0}} es de enlace local: no se reenvía fuera del enlace.",
+    "ip6-forward": "Reenvía hacia {{0}} por {{1}} (siguiente salto {{2}}).",
+    "nd-ns-received": "Solicitud de vecino de {{0}} por una dirección propia.",
+    "nd-na-sent": "Responde con un anuncio de vecino: {{0}} está aquí.",
+    "nd-na-received": "Anuncio de vecino: aprende la MAC de {{0}}.",
+    "nd-rs-received": "Solicitud de router de {{0}}: responde con un anuncio.",
+    "nd-ra-ignored": "Anuncio de router ignorado: esta interfaz no se autoconfigura.",
+    "nd-ra-received": "Anuncio de router de {{0}}: prefijos {{1}}.",
+    "nd-ra-sent": "Anuncia los prefijos de {{0}} (anuncio de router).",
+    "nd-rs-sent": "Busca routers en {{0}} (solicitud de router).",
+    "lacp-sent": "Envía una LACPDU con su estado.",
+    "lacp-timeout": "El otro extremo calla desde hace 90 s: sale del EtherChannel.",
+    "lacp-ignored": "LACPDU en un puerto sin EtherChannel: la ignora.",
+    "lacp-mode-on": "Este puerto agrega sin LACP («mode on»): ignora la LACPDU.",
+    "lacp-received": "LACPDU del sistema {{0}}.",
+    "lacp-bundled": "El puerto entra en {{0}}.",
+    "lacp-suspended": "Puerto suspendido en {{0}}: su configuración o su vecino no coinciden.",
+    "lacp-individual": "El puerto funciona por libre: el otro extremo no negocia {{0}}.",
+    "lacp-suspended-drop": "Miembro suspendido del EtherChannel: descarta la trama.",
+    "ap-filter": "El destino está del mismo lado: el punto de acceso no la reenvía.",
+    "ap-bridge": "El punto de acceso la puentea ({{0}} salidas).",
+    "wifi-assoc-request": "Pide asociarse a la red.",
+    "wifi-unknown-station": "Trama de una estación desconocida: la descarta.",
+    "wifi-security-mismatch": "La seguridad de la red no coincide (abierta frente a WPA2).",
+    "wifi-assoc-refused": "Rechaza la asociación.",
+    "wifi-assoc-received": "Petición de asociación recibida.",
+    "wifi-assoc-accepted": "Acepta la asociación.",
+    "wifi-eapol-sent": "Envía el mensaje {{0}} del saludo de cuatro vías (EAPOL).",
+    "wifi-eapol-received": "Recibe el mensaje {{0}} del saludo de cuatro vías.",
+    "wifi-assoc-ok-4way": "Asociado: empieza el saludo de cuatro vías de WPA2.",
+    "wifi-associated": "Asociación completa: la radio queda activa.",
+    "wifi-unexpected": "Trama de gestión inesperada: la descarta.",
+    "wifi-mic-failed": "El código de integridad no cuadra: la clave es distinta.",
+    "wifi-deauth-sent": "Expulsa a la estación (desautenticación)."
   },
   "browser": {
     "device": "Equipo",
@@ -519,5 +565,366 @@
     "addPool": "Añadir pool",
     "natTarget": "Traducir a…",
     "addDynamic": "Añadir NAT dinámica"
+  },
+  "p5": {
+    "ipv6": "IPv6",
+    "ipv6Routing": "Enrutar IPv6 (ipv6 unicast-routing)",
+    "ospfv3Enabled": "OSPFv3 (proceso 1)",
+    "neighborsFull_one": "{{count}} vecino OSPFv3 en FULL",
+    "neighborsFull_other": "{{count}} vecinos OSPFv3 en FULL",
+    "abr": "router frontera de área",
+    "address6": "Dirección IPv6/prefijo",
+    "addAddress": "Añadir dirección",
+    "slaac": "Autoconfiguración (SLAAC)",
+    "ospfArea": "Área OSPFv3",
+    "noArea": "sin OSPFv3",
+    "area": "Área",
+    "gateway6": "Puerta de enlace IPv6",
+    "fromRa": "la anuncia el router",
+    "routes6": "Rutas IPv6",
+    "ipOn": "Se configura en {{port}}.",
+    "origin": {
+      "link-local": "enlace local",
+      "manual": "manual",
+      "eui-64": "EUI-64",
+      "slaac": "SLAAC"
+    },
+    "errors": {
+      "bad-ipv6": "No es una dirección IPv6.",
+      "bad-prefix": "Falta el prefijo (/0 a /128).",
+      "link-local": "La dirección de enlace local se genera sola.",
+      "multicast": "Una interfaz no puede tener una dirección de multidifusión.",
+      "eui64": "EUI-64 necesita un prefijo /64."
+    },
+    "etherchannel": "EtherChannel",
+    "channelPorts": "Puertos",
+    "group": "Grupo (1-64)",
+    "mode": "Modo",
+    "channelMode": {
+      "active": "active (LACP, inicia)",
+      "passive": "passive (LACP, responde)",
+      "on": "on (sin LACP)"
+    },
+    "addChannel": "Añadir al grupo",
+    "channelUp": "activo",
+    "channelDown": "caído",
+    "channelFlags": "P agregado · I independiente · s suspendido · D caído",
+    "wireless": "Red inalámbrica",
+    "wirelessOn": "Unirse a una red inalámbrica",
+    "security": "Seguridad",
+    "open": "Abierta",
+    "passphrase": "Clave",
+    "passphraseHint": "Clave (8 a 63 caracteres)",
+    "associated": "Asociado a {{ap}}.",
+    "associating": "Asociando…",
+    "notAssociated": "Sin asociar: {{reason}}.",
+    "noClients": "Ningún cliente asociado."
+  },
+  "lab": {
+    "none": "Este proyecto no tiene actividad. Empieza con un laboratorio de plantilla o crea el tuyo con objetivos que se comprueban solos.",
+    "create": "Crear actividad",
+    "untitled": "Actividad sin título",
+    "check": "Comprobar",
+    "checking": "Comprobando…",
+    "edit": "Editar",
+    "editing": "Editar actividad",
+    "done": "Listo",
+    "remove": "Quitar actividad",
+    "progress": "Progreso de la actividad",
+    "score": "{{score}} de {{total}} puntos ({{pct}} %)",
+    "points_one": "{{count}} punto",
+    "points_other": "{{count}} puntos",
+    "passed": "Cumplido",
+    "failed": "No cumplido",
+    "pending": "Sin comprobar",
+    "noObjectives": "Aún no hay objetivos.",
+    "titleLabel": "Título",
+    "instructions": "Enunciado (separa los párrafos con una línea en blanco)",
+    "description": "Descripción para el alumno",
+    "pointsLabel": "Puntos",
+    "checkType": "Tipo de comprobación",
+    "anyCode": "cualquier origen",
+    "moveUp": "Subir objetivo",
+    "moveDown": "Bajar objetivo",
+    "removeGoal": "Quitar objetivo",
+    "addGoal": "Añadir objetivo",
+    "type": {
+      "ping": "Un ping llega",
+      "blocked": "Un ping no debe llegar",
+      "web": "Una página web se abre",
+      "web-blocked": "Una página web no debe abrirse",
+      "linked": "Dos equipos están conectados",
+      "interface-ip": "Una interfaz tiene una IP",
+      "route": "Hay una ruta",
+      "ospf-neighbors": "Vecinos OSPF en FULL",
+      "stp-root": "Un switch es la raíz STP",
+      "device-count": "Hay suficientes equipos",
+      "interface-ipv6": "Una interfaz tiene IPv6 en una red",
+      "ether-channel": "Un EtherChannel está agregado",
+      "wireless-associated": "Un equipo está asociado por wifi"
+    },
+    "field": {
+      "from": "Desde",
+      "to": "Hacia (IP o nombre)",
+      "url": "Dirección web",
+      "contains": "Texto que debe aparecer (opcional)",
+      "a": "Equipo A",
+      "b": "Equipo B",
+      "device": "Equipo",
+      "port": "Interfaz",
+      "address": "IP/prefijo",
+      "prefix": "Red/prefijo",
+      "code": "Origen de la ruta",
+      "min": "Mínimo",
+      "kind": "Tipo de equipo",
+      "group": "Grupo",
+      "ap": "Punto de acceso (opcional)"
+    },
+    "detail": {
+      "count": "Hay {{0}} y hacen falta {{1}}.",
+      "no-link": "No hay ningún cable entre {{0}} y {{1}}.",
+      "no-device": "No existe ningún equipo llamado {{0}}.",
+      "no-port": "{{0}} no tiene la interfaz {{1}}.",
+      "bad-objective": "El objetivo está mal escrito ({{0}}). Avisa a quien preparó la actividad.",
+      "wrong-ip": "{{0}} {{1}} tiene {{2}}.",
+      "no-ip": "{{0}} aún no tiene dirección IP.",
+      "no-reply": "{{0}} no recibe respuesta de {{1}}.",
+      "replied": "{{0}} todavía recibe respuesta de {{1}}.",
+      "cannot-ping": "{{0}} no puede hacer ping ahora mismo.",
+      "http-status": "La página respondió con un error HTTP {{0}}.",
+      "http-error": "El navegador no pudo abrir la página ({{0}}).",
+      "text-missing": "La página se abre, pero no contiene «{{0}}».",
+      "web-opened": "{{0}} todavía puede abrir {{1}}.",
+      "route": "Ruta {{0}} {{1}}.",
+      "no-route": "{{0}} no tiene la ruta {{1}} con ese origen.",
+      "neighbors": "{{0}} tiene {{1}} vecinos en FULL y hacen falta {{2}}.",
+      "not-root": "{{0}} no es la raíz: lo es {{1}}.",
+      "no-stp": "{{0}} no es un switch con árbol de expansión.",
+      "ipv6": "Dirección {{0}}.",
+      "no-ipv6": "{{0}} {{1}} no tiene ninguna dirección en {{2}}.",
+      "bundled": "{{0}} tiene {{2}} puertos agregados en el grupo {{1}} y hacen falta {{3}}.",
+      "associated": "Asociado a {{0}}.",
+      "wrong-ap": "{{0}} está asociado a {{1}}, no al punto de acceso pedido.",
+      "not-associated": "{{0}} no está asociado ({{1}})."
+    }
+  },
+  "templates": {
+    "open": "Plantillas y laboratorios",
+    "title": "Empezar desde una plantilla",
+    "labs": "Laboratorios con objetivos",
+    "examples": "Ejemplos resueltos",
+    "items": {
+      "lab-lan": {
+        "title": "LAN básica",
+        "desc": "Conecta dos PC a un switch, dales dirección y haz ping. Ideal para empezar."
+      },
+      "lab-ospf": {
+        "title": "OSPF de área única",
+        "desc": "Tres routers ya direccionados: activa OSPF para que los PC se vean."
+      },
+      "lab-acl": {
+        "title": "ACL extendida",
+        "desc": "Impide que un PC navegue sin cortarle el resto de la red."
+      },
+      "campus": {
+        "title": "Campus con VLAN, DHCP, DNS y web",
+        "desc": "Dos VLAN enrutadas por un switch L3 con relay DHCP y un servidor web."
+      },
+      "stp": {
+        "title": "Triángulo con STP",
+        "desc": "Tres switches en bucle: mira qué puerto bloquea el árbol y corta un cable."
+      },
+      "ospf": {
+        "title": "Triángulo OSPF",
+        "desc": "Tres routers con OSPF y un PC en cada extremo."
+      },
+      "acl-nat": {
+        "title": "Oficina con ACL y NAT",
+        "desc": "PAT hacia Internet y una ACL que impide navegar a PC2."
+      },
+      "lab-ipv6": {
+        "title": "IPv6 con SLAAC",
+        "desc": "Activa IPv6 y OSPFv3 en un router para que un PC se autoconfigure y llegue al otro extremo."
+      },
+      "ipv6": {
+        "title": "IPv6 y OSPF multiárea",
+        "desc": "Doble pila con OSPFv2 y OSPFv3 en dos áreas; un PC obtiene su dirección por SLAAC."
+      },
+      "etherchannel": {
+        "title": "EtherChannel con LACP",
+        "desc": "Dos cables agregados entre switches: el árbol no bloquea ninguno y uno puede caer."
+      },
+      "wifi": {
+        "title": "Red inalámbrica WPA2",
+        "desc": "Un punto de acceso con WPA2: un portátil entra con la clave buena y otro se queda fuera."
+      }
+    }
+  },
+  "export": {
+    "title": "Exportar imagen",
+    "format": "Formato",
+    "formats": {
+      "png": "imagen para documentos y presentaciones",
+      "svg": "vectorial, se edita y amplía sin perder calidad",
+      "pdf": "una página lista para imprimir"
+    },
+    "theme": "Colores",
+    "scale": "Resolución",
+    "ports": "Mostrar el nombre de las interfaces",
+    "transparent": "Fondo transparente",
+    "empty": "La topología está vacía: se exportará un lienzo en blanco.",
+    "error": "No se pudo exportar. Inténtalo de nuevo.",
+    "working": "Exportando…",
+    "run": "Exportar"
+  },
+  "tutorial": {
+    "start": "Tutorial",
+    "progress": "Paso {{n}} de {{total}}",
+    "close": "Cerrar el tutorial",
+    "back": "Atrás",
+    "next": "Siguiente",
+    "skip": "Saltar este paso",
+    "begin": "Empezar",
+    "notNow": "Ahora no",
+    "finish": "Terminar",
+    "labs": "Ver laboratorios",
+    "wellDone": "¡Hecho! Pasamos al siguiente paso…",
+    "steps": {
+      "welcome": {
+        "title": "Te damos la bienvenida a Netloom",
+        "body": "En unos minutos montarás tu primera red: dos PC unidos por un switch que se envían un ping. Cada paso se comprueba solo cuando lo hagas. Puedes cerrar el tutorial cuando quieras y volver desde el botón Tutorial."
+      },
+      "pc": {
+        "title": "Añade un PC",
+        "body": "En la columna de la izquierda, arrastra «PC» al lienzo o haz clic en él.",
+        "keys": "Con teclado: Ctrl+K, escribe «añadir pc» y pulsa Intro."
+      },
+      "switch": {
+        "title": "Añade un switch",
+        "body": "El switch une los equipos de una misma red local. Añádelo igual que el PC.",
+        "keys": "Con teclado: Ctrl+K, escribe «añadir switch» y pulsa Intro."
+      },
+      "pc2": {
+        "title": "Añade un segundo PC",
+        "body": "Necesitamos otro equipo con el que hablar.",
+        "keys": "Con teclado: Ctrl+K, «añadir pc», Intro."
+      },
+      "cable": {
+        "title": "Conecta los dos PC al switch",
+        "body": "Elige la herramienta Cable (tecla C) y haz clic primero en un PC y luego en el switch. Repite con el otro PC. Netloom elige el puerto y el tipo de cable.",
+        "keys": "Con teclado: enfoca el lienzo, pulsa L, elige el PC y el switch y pulsa Conectar."
+      },
+      "ip": {
+        "title": "Dale una dirección IP a cada PC",
+        "body": "Selecciona un PC y, en el panel de la derecha, escribe la IP 192.168.1.10 (la máscara 255.255.255.0 ya viene puesta) y pulsa Aplicar. Al otro PC dale 192.168.1.11. Las dos deben estar en la misma red.",
+        "keys": "Con teclado: en el lienzo, punto (.) recorre los equipos; luego Tab hasta el panel de la derecha."
+      },
+      "ping": {
+        "title": "Haz un ping",
+        "body": "Haz doble clic en un PC para abrir su consola y escribe «ping 192.168.1.11» (la IP del otro PC). Si ves «Respuesta de…», ¡tu red funciona!",
+        "keys": "Con teclado: selecciona el PC con punto (.) y pulsa Intro para abrir la consola."
+      },
+      "simulation": {
+        "title": "Mira los paquetes paso a paso",
+        "body": "Arriba, cambia a «Simulación» y repite el ping. Verás cada sobre viajar por los cables y, en el panel inferior, qué hace cada equipo con él.",
+        "keys": "Con teclado: Ctrl+K, escribe «simulación» y pulsa Intro."
+      },
+      "finish": {
+        "title": "¡Lo has conseguido!",
+        "body": "Ya sabes montar una red, direccionarla y comprobarla. Sigue con un laboratorio: tiene objetivos que se corrigen solos. Ctrl+K busca cualquier acción y ? muestra los atajos."
+      }
+    }
+  },
+  "commands": {
+    "open": "Buscar acción",
+    "title": "Paleta de comandos",
+    "placeholder": "Escribe una acción o el nombre de un equipo…",
+    "results": "Acciones",
+    "none": "Ninguna acción coincide con la búsqueda.",
+    "help": "↑ ↓ para elegir, Intro para ejecutar, Esc para cerrar.",
+    "saveAs": "Guardar como…",
+    "deleteSelection": "Borrar la selección",
+    "selectAll": "Seleccionar todo",
+    "add": "Añadir {{device}}",
+    "selectDevice": "Seleccionar {{name}}",
+    "openConsole": "Abrir la consola de {{name}}",
+    "realtime": "Modo tiempo real",
+    "simulation": "Modo simulación",
+    "showTab": "Mostrar {{tab}}",
+    "checkLab": "Comprobar la actividad",
+    "focusCanvas": "Ir al lienzo",
+    "theme": "Tema: {{theme}}",
+    "group": {
+      "file": "Archivo",
+      "edit": "Edición",
+      "add": "Añadir dispositivo",
+      "devices": "Dispositivos",
+      "sim": "Simulación y paneles",
+      "view": "Vista y preferencias",
+      "help": "Ayuda"
+    }
+  },
+  "connect": {
+    "title": "Conectar dos equipos",
+    "deviceA": "Equipo A",
+    "portA": "Interfaz de A",
+    "deviceB": "Equipo B",
+    "portB": "Interfaz de B",
+    "run": "Conectar",
+    "noPorts": "Sin interfaces libres",
+    "needTwo": "Añade al menos dos equipos para poder conectarlos.",
+    "hint": "Solo aparecen las interfaces libres del mismo tipo. El cable se elige solo.",
+    "media": {
+      "copper": "cobre",
+      "fiber": "fibra",
+      "serial": "serie"
+    },
+    "error": {
+      "same-device": "Elige dos equipos distintos.",
+      "missing": "El equipo o la interfaz ya no existen.",
+      "port-used": "Esa interfaz ya tiene un cable.",
+      "media-mismatch": "Las dos interfaces deben ser del mismo tipo."
+    }
+  },
+  "shortcuts": {
+    "title": "Atajos de teclado",
+    "close": "Cerrar",
+    "section": {
+      "general": "En toda la aplicación",
+      "canvas": "Con el lienzo enfocado",
+      "console": "En la consola"
+    },
+    "key": {
+      "shift": "Mayús",
+      "enter": "Intro",
+      "del": "Supr",
+      "space": "Espacio"
+    },
+    "items": {
+      "palette": "Buscar cualquier acción",
+      "new": "Nuevo proyecto",
+      "open": "Abrir proyecto",
+      "save": "Guardar",
+      "export": "Exportar imagen",
+      "undo": "Deshacer",
+      "redo": "Rehacer",
+      "help": "Ver esta ayuda",
+      "cycle": "Seleccionar el equipo siguiente o el anterior",
+      "move": "Mover la selección (sin selección, mover la vista)",
+      "moveFar": "Mover más lejos",
+      "console": "Abrir la consola del equipo seleccionado",
+      "connect": "Conectar dos equipos eligiendo las interfaces",
+      "delete": "Borrar la selección",
+      "selectAll": "Seleccionar todo",
+      "deselect": "Quitar la selección o cancelar",
+      "tools": "Herramienta Seleccionar o Cable",
+      "zoom": "Acercar, alejar o ajustar a la vista",
+      "pan": "Mantener y arrastrar para desplazarte",
+      "shortcuts": "Ver esta ayuda",
+      "complete": "Autocompletar el comando",
+      "inlineHelp": "Ayuda del comando en curso",
+      "history": "Comandos anteriores",
+      "interrupt": "Interrumpir (por ejemplo, un ping)"
+    }
   }
 }

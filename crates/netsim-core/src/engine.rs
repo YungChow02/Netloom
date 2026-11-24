@@ -147,7 +147,7 @@ impl Engine {
                 let lang = core.lang;
                 if let Some(d) = core.devices.get(device) {
                     let banner = match d.role {
-                        Role::Host | Role::Inert => format!(
+                        Role::Host | Role::Ap | Role::Inert => format!(
                             "{} — {}\n",
                             d.hostname(),
                             tr(
@@ -175,7 +175,7 @@ impl Engine {
                 match role {
                     Some(Role::Host) => core.pc_input(device, line),
                     Some(Role::Router | Role::Switch { .. }) => core.cli_input(device, line),
-                    Some(Role::Inert) => {
+                    Some(Role::Ap | Role::Inert) => {
                         let lang = core.lang;
                         core.out(
                             device,
@@ -289,6 +289,7 @@ impl Engine {
             processed: self.core.processed,
             inflight: self.inflight(),
             links: self.core.link_infos(),
+            wireless: self.core.wifi_infos(),
         };
         self.core.outbox.push(sync);
         self.core.processed
@@ -312,6 +313,17 @@ impl Engine {
 
     pub fn tables(&self, device: &str) -> Option<DeviceTables> {
         self.core.tables(device)
+    }
+
+    /// Comprueba los objetivos de una actividad sin alterar la simulación.
+    /// Descripción actual de un dispositivo (con la configuración hecha por consola).
+    #[cfg(test)]
+    pub(crate) fn device(&self, id: &str) -> Option<netsim_schema::Device> {
+        self.core.devices.get(id).map(|d| d.schema.clone())
+    }
+
+    pub fn check_lab(&self, lab: &netsim_schema::LabDefinition) -> crate::lab::LabReport {
+        self.core.check_lab(lab)
     }
 
     /// Estado actual de todos los enlaces.

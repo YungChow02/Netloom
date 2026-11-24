@@ -6,13 +6,19 @@ import { setLocale } from "../i18n/index.ts";
 import { useDiagnostics } from "../store/diagnostics.ts";
 import { applyThemeAttribute, usePrefs } from "../store/prefs.ts";
 import { BottomPanel } from "./BottomPanel.tsx";
+import { CommandPalette } from "./CommandPalette.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { ConnectDialog } from "./ConnectDialog.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { ExportDialog } from "./ExportDialog.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Palette } from "./Palette.tsx";
+import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
 import { StatusBar } from "./StatusBar.tsx";
+import { TemplatesDialog } from "./TemplatesDialog.tsx";
 import { Toasts } from "./Toasts.tsx";
 import { TopBar } from "./TopBar.tsx";
+import { Tutorial } from "./Tutorial.tsx";
 import "./app.css";
 import "./panels.css";
 
@@ -61,6 +67,12 @@ export function App() {
         <StatusBar />
       </div>
       <Toasts />
+      <TemplatesDialog />
+      <ExportDialog />
+      <ConnectDialog />
+      <CommandPalette />
+      <ShortcutsDialog />
+      <Tutorial />
       <ConfirmDialog />
     </MotionConfig>
   );

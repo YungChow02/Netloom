@@ -107,6 +107,22 @@ impl Core {
                 _ => format!("{}: arp -a | arp -d\n", tr(lang, "Uso", "Usage")),
             },
             "ping" => match parse_ping_args(&words[1..]) {
+                Ok((target, count)) if crate::addr6::parse_ipv6(&target).is_some() => {
+                    let ip = crate::addr6::parse_ipv6(&target)
+                        .unwrap_or(std::net::Ipv6Addr::UNSPECIFIED);
+                    match self.start_ping(dev, std::net::IpAddr::V6(ip), count, PingStyle::Host) {
+                        Ok(()) => return,
+                        Err(_) => format!(
+                            "{}
+",
+                            tr(
+                                lang,
+                                "Este equipo no tiene IPv6. Actívalo en el panel.",
+                                "This device has no IPv6. Enable it in the panel."
+                            )
+                        ),
+                    }
+                }
                 Ok((target, count)) => {
                     if self
                         .devices
@@ -214,12 +230,67 @@ impl Core {
                 tr(lang, "Puerta de enlace", "Default gateway")
             );
             let _ = writeln!(s, "   {:<22}{dns}", tr(lang, "Servidor DNS", "DNS server"));
+            if x.v6_on {
+                for a in &x.v6 {
+                    let label = if a.origin == crate::addr6::Origin6::LinkLocal {
+                        tr(lang, "IPv6 de enlace local", "Link-local IPv6")
+                    } else {
+                        tr(lang, "Dirección IPv6", "IPv6 address")
+                    };
+                    let _ = writeln!(s, "   {label:<22}{}/{} ({})", a.ip, a.len, a.origin.name());
+                }
+                let gw6 = d
+                    .gateway6()
+                    .map_or_else(|| none.to_owned(), |g| g.to_string());
+                let _ = writeln!(
+                    s,
+                    "   {:<22}{gw6}",
+                    tr(lang, "Puerta de enlace IPv6", "IPv6 gateway")
+                );
+            }
             let _ = writeln!(
                 s,
                 "   {:<22}{}",
                 tr(lang, "Dirección física", "Physical address"),
                 x.mac
             );
+        }
+        s.push_str(&self.ipconfig_wireless(dev));
+        s
+    }
+
+    /// Estado inalámbrico para `ipconfig` (vacío si el equipo no usa radio).
+    fn ipconfig_wireless(&self, dev: &str) -> String {
+        let lang = self.lang;
+        let mut s = String::new();
+        if let Some(w) = self.wireless_view(dev) {
+            let state = match (w.state, w.ap.as_deref()) {
+                (Some(crate::api::LinkStatus::Up), Some(ap)) => {
+                    format!("{} {ap}", tr(lang, "asociado a", "associated with"))
+                }
+                (Some(crate::api::LinkStatus::Negotiating), _) => {
+                    tr(lang, "asociando…", "associating…").to_owned()
+                }
+                _ => format!(
+                    "{} ({})",
+                    tr(lang, "sin asociar", "not associated"),
+                    wifi_reason(lang, w.reason)
+                ),
+            };
+            let _ = writeln!(
+                s,
+                "
+{}:",
+                tr(lang, "Red inalámbrica", "Wireless network")
+            );
+            let _ = writeln!(s, "   {:<22}{}", "SSID", w.ssid);
+            let _ = writeln!(
+                s,
+                "   {:<22}{}",
+                tr(lang, "Seguridad", "Security"),
+                w.security
+            );
+            let _ = writeln!(s, "   {:<22}{state}", tr(lang, "Estado", "State"));
         }
         s
     }
@@ -324,6 +395,19 @@ impl Core {
 }
 
 /// `ping 10.0.0.1`, `ping -n 2 web.lab`, `ping 10.0.0.1 -n 2`.
+fn wifi_reason(lang: netsim_schema::Locale, reason: Option<&str>) -> &'static str {
+    match reason {
+        Some("wifi-auth-failed") => tr(lang, "clave incorrecta", "wrong key"),
+        Some("wifi-security-mismatch") => tr(lang, "seguridad distinta", "security mismatch"),
+        Some("wifi-no-ap") => tr(
+            lang,
+            "ningún punto de acceso al alcance",
+            "no access point in range",
+        ),
+        _ => "-",
+    }
+}
+
 fn parse_ping_args(args: &[&str]) -> Result<(String, u16), ()> {
     let mut target = None;
     let mut count = 4;

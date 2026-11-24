@@ -806,7 +806,10 @@ impl Core {
         let lang = self.lang;
         match &job.then {
             AfterResolve::Ping { count, style } => {
-                if self.start_ping(dev, ip, *count, *style).is_err() {
+                if self
+                    .start_ping(dev, std::net::IpAddr::V4(ip), *count, *style)
+                    .is_err()
+                {
                     self.emit_prompt(dev);
                 }
             }

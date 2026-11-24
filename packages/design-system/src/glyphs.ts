@@ -2,7 +2,7 @@
  * Glifos de dispositivos como datos (trazados SVG en una rejilla de 24 px), para que la
  * interfaz (SVG) y el lienzo (texturas rasterizadas con Path2D) dibujen exactamente lo mismo.
  */
-export type GlyphName = "pc" | "laptop" | "server" | "switch" | "mlswitch" | "router";
+export type GlyphName = "pc" | "laptop" | "server" | "switch" | "mlswitch" | "router" | "ap";
 
 export const GLYPHS: Record<GlyphName, readonly string[]> = {
   router: [
@@ -18,6 +18,11 @@ export const GLYPHS: Record<GlyphName, readonly string[]> = {
     "M4.5 7h15a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z",
     "M6 10.5h9M13 8.5l2 2-2 2M18 13.5H9M11 11.5l-2 2 2 2",
     "M12 3.5v3.5M10.5 5h3",
+  ],
+  ap: [
+    "M5 14h14a1.5 1.5 0 0 1 1.5 1.5v2A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-2A1.5 1.5 0 0 1 5 14z",
+    "M12 14v-3.5M7 16.5h.01",
+    "M9 8.2a4.2 4.2 0 0 1 6 0M6.5 5.6a7.8 7.8 0 0 1 11 0",
   ],
   laptop: ["M5.5 5h13a1 1 0 0 1 1 1v8.5h-15V6a1 1 0 0 1 1-1z", "M2.5 17.5h19l-1.5 1.5H4z"],
   server: [
@@ -36,7 +41,8 @@ export const GLYPHS: Record<GlyphName, readonly string[]> = {
 export function glyphFor(kind: string): GlyphName {
   if (kind === "router" || kind === "firewall") return "router";
   if (kind === "switch-l3") return "mlswitch";
-  if (kind.startsWith("switch") || kind === "ap") return "switch";
+  if (kind === "ap") return "ap";
+  if (kind.startsWith("switch")) return "switch";
   if (kind === "laptop") return "laptop";
   if (kind === "server") return "server";
   return "pc";

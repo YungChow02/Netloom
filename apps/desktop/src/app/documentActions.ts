@@ -6,10 +6,11 @@ import { EngineRequestError, engineClient } from "../engine/client.ts";
 import { i18next } from "../i18n/index.ts";
 import { reportError, useToasts } from "../lib/errors.ts";
 import { baseName, fileService } from "../lib/files.ts";
-import { newProject } from "../model/catalog.ts";
+import { newId, newProject } from "../model/catalog.ts";
 import { useDialog } from "../store/dialog.ts";
 import { APP_VERSION, isDirty, useDocument } from "../store/document.ts";
 import { useEditor } from "../store/editor.ts";
+import { useLab } from "../store/lab.ts";
 import { usePrefs } from "../store/prefs.ts";
 
 export const AUTOSAVE_INTERVAL_MS = 10_000;
@@ -92,6 +93,28 @@ export async function openDocument(): Promise<void> {
     await fileService().clearAutosave();
   } catch (err) {
     reportError(err, "file:open", { toastTitle: t("file.openFailed") });
+  }
+}
+
+/**
+ * Empieza un proyecto nuevo a partir de una plantilla. Es una copia: no queda ligada a
+ * ningún archivo y tiene su propio identificador.
+ */
+export async function openTemplate(json: string): Promise<boolean> {
+  if (!(await confirmDiscard())) return false;
+  try {
+    const doc = await parseValidated(json);
+    const now = new Date().toISOString();
+    doc.meta = { ...doc.meta, id: newId("p"), createdAt: now, updatedAt: now };
+    useDocument.getState().replace(doc, null);
+    resetEditor();
+    useLab.setState({ report: null, reportFor: null, editing: false });
+    if (doc.lab) useEditor.getState().openBottom("lab");
+    await fileService().clearAutosave();
+    return true;
+  } catch (err) {
+    reportError(err, "file:template", { toastTitle: t("file.openFailed") });
+    return false;
   }
 }
 

@@ -367,7 +367,7 @@ impl Core {
 
     /// Un enlace del switch cambió de estado.
     pub(crate) fn stp_link_changed(&mut self, dev: &str, port: usize) {
-        let up = self.port_up(dev, port);
+        let up = self.stp_port_up(dev, port);
         let peer_switch = self.peer_is_switch(dev, port);
         let Some(p) = self.stp_mut(dev).and_then(|b| b.ports.get_mut(port)) else {
             return;
@@ -467,7 +467,7 @@ impl Core {
             return;
         };
         let n = b.ports.len();
-        let ups: Vec<bool> = (0..n).map(|i| self.port_up(dev, i)).collect();
+        let ups: Vec<bool> = (0..n).map(|i| self.stp_port_up(dev, i)).collect();
         let Some(b) = self.stp(dev) else {
             return;
         };
@@ -640,7 +640,7 @@ impl Core {
             .stp(dev)
             .and_then(|b| b.ports.get(port))
             .is_some_and(|p| p.role == PortRole::Designated && !p.oper_edge)
-            && self.port_up(dev, port);
+            && self.stp_port_up(dev, port);
         if ok {
             self.stp_send(dev, port, BpduRole::Designated, false);
         }
@@ -688,7 +688,7 @@ impl Core {
             return;
         };
         let frame = self.stp_frame(dev, port, bpdu);
-        let _ = self.send(dev, port, frame);
+        let _ = self.send_logical(dev, port, frame);
     }
 
     /// Traza de una decisión del árbol (con nuestra BPDU como contexto).
@@ -727,9 +727,9 @@ impl Core {
                 .ports
                 .iter()
                 .enumerate()
-                .filter(|(i, p)| p.role != PortRole::Disabled && self.port_up(dev, *i))
+                .filter(|(i, p)| p.role != PortRole::Disabled && self.stp_port_up(dev, *i))
                 .map(|(i, p)| StpPortRow {
-                    port: d.ports[i].name.clone(),
+                    port: self.port_display(dev, i),
                     role: role_name(p.role),
                     state: b.state_name(i),
                     cost: p.cost,

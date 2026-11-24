@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use netsim_schema::{CableKind, Device, DeviceConfig, Link, Locale, PortMedia, ProjectFile};
 
@@ -106,10 +106,54 @@ pub(crate) enum Ev {
     /// Temporizador de vecino muerto: vence si no se oyó nada desde `heard`.
     OspfDead {
         dev: String,
+        /// OSPFv3.
+        v3: bool,
         iface: usize,
         rid: Ipv4Addr,
         heard: SimTime,
     },
+    /// Envío periódico de LACPDU.
+    LacpTick {
+        dev: String,
+        generation: u64,
+    },
+    /// El vecino LACP de un puerto calló demasiado.
+    LacpTimeout {
+        dev: String,
+        port: usize,
+        heard: SimTime,
+    },
+    /// El cliente inalámbrico pide la asociación.
+    WifiJoin {
+        link: String,
+        generation: u64,
+    },
+    /// Reintento de solicitud de vecino IPv6.
+    NdTimeout {
+        dev: String,
+        ip: Ipv6Addr,
+        attempt: u8,
+    },
+    /// Reintento de solicitud de router (SLAAC).
+    RsTimeout {
+        dev: String,
+        iface: usize,
+        attempt: u8,
+    },
+    /// Anuncio periódico de router IPv6.
+    RaTick {
+        dev: String,
+        generation: u64,
+    },
+}
+
+/// Estado de la asociación de un enlace de radio.
+#[derive(Clone, Debug)]
+pub(crate) struct WifiState {
+    /// Huella de la configuración de los dos extremos: si cambia, se vuelve a asociar.
+    pub key: String,
+    pub anonce: u32,
+    pub snonce: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -121,23 +165,25 @@ pub(crate) struct LinkRt {
     pub state: LinkStatus,
     pub reason: Option<&'static str>,
     pub generation: u64,
+    /// Enlace de radio creado por el motor (no está en el documento).
+    pub wifi: Option<WifiState>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum PingOutcome {
     Reply {
-        from: Ipv4Addr,
+        from: IpAddr,
         rtt_ns: u64,
         ttl: u8,
     },
     Timeout,
     Unreachable {
-        from: Ipv4Addr,
+        from: IpAddr,
         /// Filtrado por una ACL.
         admin: bool,
     },
     TtlExpired {
-        from: Ipv4Addr,
+        from: IpAddr,
     },
     NoRoute,
 }
@@ -212,7 +258,9 @@ impl Core {
     pub(crate) fn link_info(&self, l: &LinkRt) -> LinkInfo {
         let end = |(dev, port): &(String, usize)| {
             let b = self.devices.get(dev)?.stp.as_ref()?;
-            (l.state == LinkStatus::Up).then(|| b.state_name(*port))
+            // Un miembro de EtherChannel muestra el estado de su Port-channel.
+            let p = self.logical_port(dev, *port);
+            (l.state == LinkStatus::Up).then(|| b.state_name(p))
         };
         LinkInfo {
             link: l.id.clone(),
@@ -255,6 +303,7 @@ impl Core {
     /// Arranca el árbol en los switches nuevos y le avisa de los enlaces que cambiaron.
     /// También avisa a los protocolos de enrutamiento.
     fn stp_refresh(&mut self) {
+        self.lacp_refresh();
         let ports: Vec<(String, usize)> = self
             .devices
             .values()
@@ -269,6 +318,13 @@ impl Core {
             self.stp_link_changed(&dev, port);
         }
         self.routing_refresh();
+        self.ipv6_refresh();
+    }
+
+    /// Un enlace pasó a activo: árbol, protocolos y DHCP.
+    pub(crate) fn link_came_up(&mut self) {
+        self.stp_refresh();
+        self.kick_dhcp();
     }
 
     pub fn now(&self) -> SimTime {
@@ -296,7 +352,7 @@ impl Core {
         let prev = self.devices.remove(&d.id);
         self.devices
             .insert(d.id.clone(), DeviceRt::from_schema(d, prev));
-        self.reindex();
+        self.reindex_links();
         self.recompute_links(false);
         self.stp_recompute(&d.id, None);
     }
@@ -304,20 +360,20 @@ impl Core {
     pub fn remove_device(&mut self, id: &str) {
         self.devices.remove(id);
         self.links.retain(|_, l| l.a.0 != id && l.b.0 != id);
-        self.reindex();
+        self.reindex_links();
         self.recompute_links(false);
     }
 
     pub fn upsert_link(&mut self, l: &Link) {
         self.links.remove(&l.id);
         self.insert_link(l);
-        self.reindex();
+        self.reindex_links();
         self.recompute_links(false);
     }
 
     pub fn remove_link(&mut self, id: &str) {
         if self.links.remove(id).is_some() {
-            self.reindex();
+            self.reindex_links();
             self.stp_refresh();
         }
     }
@@ -344,16 +400,20 @@ impl Core {
                 state: LinkStatus::Down,
                 reason: Some("pending"),
                 generation: 0,
+                wifi: None,
             },
         );
-        self.reindex();
+        self.reindex_links();
     }
 
-    fn reindex(&mut self) {
+    pub(crate) fn reindex_links(&mut self) {
         self.port_links.clear();
         for l in self.links.values() {
             self.port_links.insert(l.a.clone(), l.id.clone());
-            self.port_links.insert(l.b.clone(), l.id.clone());
+            // La radio de un punto de acceso tiene muchos enlaces: se envía por cada uno.
+            if l.wifi.is_none() {
+                self.port_links.insert(l.b.clone(), l.id.clone());
+            }
         }
     }
 
@@ -370,6 +430,10 @@ impl Core {
         let medium = cable_medium(l.cable);
         if pa.media != medium || pb.media != medium {
             return Err("media-mismatch");
+        }
+        // La radio no usa cables: los clientes se asocian solos al punto de acceso.
+        if medium == PortMedia::Wireless {
+            return Err("wireless-auto");
         }
         if medium == PortMedia::Copper {
             let same_class = a.role.is_mdix() == b.role.is_mdix();
@@ -390,9 +454,10 @@ impl Core {
     /// Recalcula el estado de todos los enlaces. Con `initial`, los enlaces válidos quedan
     /// activos de inmediato (al abrir un archivo); si no, pasan por "negociando".
     pub fn recompute_links(&mut self, initial: bool) {
+        self.wifi_refresh(initial);
         let ids: Vec<String> = self.links.keys().cloned().collect();
         for id in ids {
-            let Some(link) = self.links.get(&id) else {
+            let Some(link) = self.links.get(&id).filter(|l| l.wifi.is_none()) else {
                 continue;
             };
             let elig = self.eligibility(link);
@@ -563,10 +628,21 @@ impl Core {
             Ev::OspfHello { dev, generation } => self.on_ospf_hello(&dev, generation),
             Ev::OspfDead {
                 dev,
+                v3,
                 iface,
                 rid,
                 heard,
-            } => self.on_ospf_dead(&dev, iface, rid, heard),
+            } => self.on_ospf_dead(&dev, v3, iface, rid, heard),
+            Ev::LacpTick { dev, generation } => self.on_lacp_tick(&dev, generation),
+            Ev::LacpTimeout { dev, port, heard } => self.on_lacp_timeout(&dev, port, heard),
+            Ev::WifiJoin { link, generation } => self.on_wifi_join(&link, generation),
+            Ev::NdTimeout { dev, ip, attempt } => self.on_nd_timeout(&dev, ip, attempt),
+            Ev::RsTimeout {
+                dev,
+                iface,
+                attempt,
+            } => self.on_rs_timeout(&dev, iface, attempt),
+            Ev::RaTick { dev, generation } => self.on_ra_tick(&dev, generation),
         }
     }
 
@@ -628,10 +704,26 @@ impl Core {
         let Some(lid) = self.port_links.get(&(dev.to_owned(), port)).cloned() else {
             return Err(frame);
         };
+        self.transmit(&lid, dev, port, frame)
+    }
+
+    /// Pone una trama en un enlace concreto (la radio de un punto de acceso tiene varios).
+    /// Durante la asociación, un enlace de radio solo deja pasar la gestión de 802.11.
+    pub(crate) fn transmit(
+        &mut self,
+        lid: &str,
+        dev: &str,
+        port: usize,
+        frame: Frame,
+    ) -> Result<(), Frame> {
+        let lid = lid.to_owned();
         let Some(l) = self.links.get(&lid) else {
             return Err(frame);
         };
-        if l.state != LinkStatus::Up {
+        let mgmt = l.wifi.is_some()
+            && l.state == LinkStatus::Negotiating
+            && matches!(frame.payload, L3::Wlan(_));
+        if l.state != LinkStatus::Up && !mgmt {
             return Err(frame);
         }
         let (odev, oport) = if l.a == (dev.to_owned(), port) {
@@ -674,12 +766,26 @@ impl Core {
         };
         let role = d.role;
         let pname = Some(self.port_name(dev, port));
-        if !self.port_up(dev, port) {
+        let radio_ok = d.powered && d.ports.get(port).is_some_and(|p| !p.shutdown);
+        let mgmt = matches!(frame.payload, L3::Wlan(_));
+        let ok = if role == Role::Ap || mgmt {
+            radio_ok
+        } else {
+            self.port_up(dev, port)
+        };
+        if !ok {
             self.trace(dev, pname, Direction::Drop, &frame, "port-down", vec![]);
             return;
         }
         match role {
             Role::Switch { .. } => self.on_switch(dev, port, frame),
+            Role::Ap => self.on_ap(dev, port, frame),
+            Role::Host if mgmt => {
+                if let L3::Wlan(w) = &frame.payload {
+                    let w = w.clone();
+                    self.on_wlan_station(dev, port, &frame, &w);
+                }
+            }
             Role::Host | Role::Router => {
                 if let Some(i) = d.l3_for_ingress(port, frame.vlan) {
                     self.l3_receive(dev, i, &frame);
@@ -701,8 +807,34 @@ impl Core {
 
     // ---------------------------------------------------------------- capa 2
 
+    /// Entrada al switch por un miembro de EtherChannel: atiende LACP, descarta en los
+    /// miembros suspendidos y devuelve el puerto lógico por el que sigue la trama.
+    fn switch_ingress(&mut self, dev: &str, in_port: usize, frame: &Frame) -> Option<usize> {
+        if let L3::Lacp(pdu) = &frame.payload {
+            let pdu = pdu.clone();
+            self.on_lacp(dev, in_port, frame, &pdu);
+            return None;
+        }
+        if self.lacp_suspended(dev, in_port) {
+            let pname = Some(self.port_name(dev, in_port));
+            self.trace(
+                dev,
+                pname,
+                Direction::Drop,
+                frame,
+                "lacp-suspended-drop",
+                vec![],
+            );
+            return None;
+        }
+        Some(self.logical_port(dev, in_port))
+    }
+
     fn on_switch(&mut self, dev: &str, in_port: usize, frame: Frame) {
         let now = self.now();
+        let Some(in_port) = self.switch_ingress(dev, in_port, &frame) else {
+            return;
+        };
         if let L3::Bpdu(b) = &frame.payload {
             let b = b.clone();
             self.on_bpdu(dev, in_port, &frame, &b);
@@ -785,6 +917,14 @@ impl Core {
         let mut untagged = frame;
         untagged.vlan = None;
         // La SVI de esta VLAN recibe lo que va a su MAC y las difusiones.
+        if self.switch_to_svi(dev, vlan, &untagged) {
+            return;
+        }
+        self.switch_forward(dev, vlan, untagged, Some(in_port));
+    }
+
+    /// Entrega a la SVI de la VLAN. Devuelve `true` si la trama era solo para ella.
+    fn switch_to_svi(&mut self, dev: &str, vlan: u16, untagged: &Frame) -> bool {
         if let Some(svi) = self.devices.get(dev).and_then(|d| d.svi(vlan))
             && self.iface_up(dev, svi)
         {
@@ -793,14 +933,14 @@ impl Core {
                 .get(dev)
                 .map_or(MacAddr::ZERO, |d| d.l3[svi].mac);
             if untagged.dst == svi_mac {
-                self.l3_receive(dev, svi, &untagged);
-                return;
+                self.l3_receive(dev, svi, untagged);
+                return true;
             }
             if untagged.dst.is_multicast() {
-                self.l3_receive(dev, svi, &untagged);
+                self.l3_receive(dev, svi, untagged);
             }
         }
-        self.switch_forward(dev, vlan, untagged, Some(in_port));
+        false
     }
 
     /// Reenvía una trama (sin etiqueta) dentro de la VLAN `vlan`. `from` es el puerto de
@@ -840,7 +980,7 @@ impl Core {
             }
             None => {
                 let outs: Vec<usize> = (0..nports)
-                    .filter(|&p| Some(p) != from && self.port_up(dev, p))
+                    .filter(|&p| Some(p) != from && self.stp_port_up(dev, p))
                     .filter(|&p| {
                         self.devices.get(dev).is_some_and(|d| {
                             d.ports[p].sw.carries(vlan)
@@ -882,7 +1022,7 @@ impl Core {
             return;
         }
         frame.vlan = (sw.trunk && vlan != sw.native_vlan).then_some(vlan);
-        if let Err(f) = self.send(dev, port, frame) {
+        if let Err(f) = self.send_logical(dev, port, frame) {
             let name = Some(self.port_name(dev, port));
             self.trace(
                 dev,
@@ -944,8 +1084,9 @@ impl Core {
             return;
         }
         match frame.payload.clone() {
-            // Los equipos que no son switches no participan en el árbol.
-            L3::Bpdu(_) => {}
+            // Los equipos que no son switches no participan en el árbol ni en LACP.
+            L3::Bpdu(_) | L3::Lacp(_) | L3::Wlan(_) => {}
+            L3::Ipv6(ip) => self.l3_receive6(dev, iface, frame, &ip),
             L3::Arp(a) => self.on_arp(dev, iface, frame, &a, x.mac, x.addr.map(|a| a.ip)),
             L3::Ipv4(ip) if ip.dst.is_multicast() => {
                 // Solo se atienden los grupos de los protocolos que el equipo ejecuta.
@@ -1531,7 +1672,7 @@ impl Core {
             IpPayload::Icmp(icmp) => self.deliver_icmp(dev, iface, frame, ip, icmp),
             IpPayload::Udp(u) => self.on_udp(dev, iface, frame, ip, u),
             IpPayload::Tcp(t) => self.on_tcp(dev, iface, frame, ip, t),
-            IpPayload::Ospf(o) => self.on_ospf(dev, iface, frame, ip, o),
+            IpPayload::Ospf(o) => self.on_ospf(dev, iface, frame, IpAddr::V4(ip.src), o),
         }
     }
 
@@ -1602,7 +1743,7 @@ impl Core {
                         dev,
                         seq,
                         PingOutcome::Reply {
-                            from: ip.src,
+                            from: IpAddr::V4(ip.src),
                             rtt_ns,
                             ttl: ip.ttl,
                         },
@@ -1642,13 +1783,11 @@ impl Core {
                     self.tcp_prohibited(dev, quoted.ident);
                 }
                 if matches_job {
+                    let from = IpAddr::V4(ip.src);
                     let outcome = if ttl {
-                        PingOutcome::TtlExpired { from: ip.src }
+                        PingOutcome::TtlExpired { from }
                     } else {
-                        PingOutcome::Unreachable {
-                            from: ip.src,
-                            admin,
-                        }
+                        PingOutcome::Unreachable { from, admin }
                     };
                     self.ping_resolved(dev, quoted.seq, outcome);
                 }
@@ -1662,7 +1801,7 @@ impl Core {
     pub(crate) fn start_ping(
         &mut self,
         dev: &str,
-        target: Ipv4Addr,
+        target: IpAddr,
         count: u16,
         style: PingStyle,
     ) -> Result<(), &'static str> {
@@ -1673,7 +1812,11 @@ impl Core {
         if d.ping.is_some() {
             return Err("busy");
         }
-        if !d.l3.iter().any(|x| x.addr.is_some()) {
+        let has_ip = match target {
+            IpAddr::V4(_) => d.l3.iter().any(|x| x.addr.is_some()),
+            IpAddr::V6(_) => d.l3.iter().any(|x| x.v6_on),
+        };
+        if !has_ip {
             return Err("no-ip");
         }
         self.next_job += 1;
@@ -1700,7 +1843,11 @@ impl Core {
             PingStyle::Router => format!(
                 "{} {count} {} {target}, {}:\n",
                 tr(lang, "Enviando", "Sending"),
-                tr(lang, "ecos ICMP a", "ICMP echoes to"),
+                if target.is_ipv6() {
+                    tr(lang, "ecos ICMPv6 a", "ICMPv6 echoes to")
+                } else {
+                    tr(lang, "ecos ICMP a", "ICMP echoes to")
+                },
                 tr(lang, "tiempo de espera 2 s", "timeout 2 s"),
             ),
         };
@@ -1743,6 +1890,28 @@ impl Core {
                 },
             );
         }
+        let target = match target {
+            IpAddr::V4(t) => t,
+            IpAddr::V6(t) => {
+                if let Some(j) = self.devices.get_mut(dev).and_then(|d| d.ping.as_mut()) {
+                    j.outstanding.insert(seq, now);
+                }
+                if !self.ping6_send(dev, seq, ident, t) {
+                    self.ping_resolved(dev, seq, PingOutcome::NoRoute);
+                    return;
+                }
+                self.sched.schedule_in(
+                    PING_TIMEOUT,
+                    Priority::Application,
+                    Ev::PingTimeout {
+                        dev: dev.to_owned(),
+                        job,
+                        seq,
+                    },
+                );
+                return;
+            }
+        };
         let Some((iface, nh, src)) = self.source_for(dev, target) else {
             self.ping_resolved(dev, seq, PingOutcome::NoRoute);
             return;
@@ -1804,8 +1973,14 @@ impl Core {
         let done = !more && j.outstanding.is_empty();
         let text = match style {
             PingStyle::Host => match outcome {
-                PingOutcome::Reply { from, rtt_ns, ttl } => format!(
+                PingOutcome::Reply { from, rtt_ns, ttl } if from.is_ipv4() => format!(
                     "{} {from}: bytes={ECHO_DATA_BYTES} {}={} TTL={ttl}\n",
+                    tr(lang, "Respuesta de", "Reply from"),
+                    tr(lang, "tiempo", "time"),
+                    ms_text(rtt_ns),
+                ),
+                PingOutcome::Reply { from, rtt_ns, .. } => format!(
+                    "{} {from}: {}={}\n",
                     tr(lang, "Respuesta de", "Reply from"),
                     tr(lang, "tiempo", "time"),
                     ms_text(rtt_ns),
@@ -1939,7 +2114,7 @@ impl Core {
             return;
         };
         let prompt = match d.role {
-            Role::Host | Role::Inert => "C:\\>".to_owned(),
+            Role::Host | Role::Ap | Role::Inert => "C:\\>".to_owned(),
             Role::Switch { .. } | Role::Router => crate::cli::prompt(d),
         };
         // Las cargas del navegador no ocupan la consola.
@@ -2048,7 +2223,7 @@ impl Core {
                 .map(|((vlan, m), e)| MacRow {
                     vlan: *vlan,
                     mac: m.to_string(),
-                    port: d.ports[e.port].name.clone(),
+                    port: self.port_display(dev, e.port),
                     age_s: age(e.learned),
                 })
                 .collect(),
@@ -2088,7 +2263,14 @@ impl Core {
                 })
                 .collect(),
             stp: self.stp_table(dev),
-            ospf: self.ospf_table(dev),
+            ospf: self.ospf_table(dev, crate::ospf::Fam::V4),
+            ospf3: self.ospf_table(dev, crate::ospf::Fam::V6),
+            ipv6: self.iface6_rows(dev),
+            gateway6: d.gateway6().map(|g| g.to_string()),
+            routes6: self.route6_rows(dev),
+            neighbors6: self.nd_rows(dev),
+            channels: self.channel_rows(dev),
+            wireless: self.wireless_view(dev),
             acls: d
                 .acls
                 .values()

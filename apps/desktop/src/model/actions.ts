@@ -51,6 +51,49 @@ export function connect(a: string, b: string): ConnectResult {
   return { ok: true, linkId: link.id };
 }
 
+export type ConnectPortsResult =
+  | { ok: true; linkId: string }
+  | { ok: false; reason: "same-device" | "missing" | "port-used" | "media-mismatch" };
+
+/** Une dos puertos concretos (diálogo de conexión por teclado). */
+export function connectPorts(a: string, pa: string, b: string, pb: string): ConnectPortsResult {
+  const p = doc();
+  const da = p.devices[a];
+  const db = p.devices[b];
+  const portA = da?.ports.find((x) => x.id === pa);
+  const portB = db?.ports.find((x) => x.id === pb);
+  if (!da || !db || !portA || !portB) return { ok: false, reason: "missing" };
+  if (a === b) return { ok: false, reason: "same-device" };
+  const used = usedPorts(Object.values(p.links));
+  if (used.has(`${a}|${pa}`) || used.has(`${b}|${pb}`)) return { ok: false, reason: "port-used" };
+  if (portA.media !== portB.media) return { ok: false, reason: "media-mismatch" };
+  const link: Link = {
+    id: newId("l"),
+    a: { device: a, port: pa },
+    b: { device: b, port: pb },
+    cable: cableForMedia(portA.media, da.kind, db.kind),
+  };
+  useDocument.getState().apply("history.connect", (d) => {
+    d.links[link.id] = link;
+  });
+  return { ok: true, linkId: link.id };
+}
+
+/** Desplaza dispositivos; las pulsaciones seguidas con la misma selección se fusionan. */
+export function nudge(ids: string[], dx: number, dy: number): void {
+  if (ids.length === 0) return;
+  useDocument.getState().apply(
+    "history.move",
+    (d) => {
+      for (const id of ids) {
+        const dev = d.devices[id];
+        if (dev) dev.position = { x: dev.position.x + dx, y: dev.position.y + dy };
+      }
+    },
+    { coalesceKey: `nudge:${ids.join(",")}` },
+  );
+}
+
 export function deleteElements(devices: string[], links: string[]): void {
   if (devices.length === 0 && links.length === 0) return;
   const gone = new Set(devices);

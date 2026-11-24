@@ -5,12 +5,14 @@
  * - Órdenes sin respuesta (`post`): comandos del motor y controles de simulación.
  * - Avisos del Worker sin `id`: eventos del motor y estado del reloj.
  */
+import type { LabDefinition } from "@netloom/schema-ts";
 import type {
   ClockState,
   Completion,
   DeviceTables,
   EngineCommand,
   EngineOut,
+  LabReport,
   SimMode,
 } from "./types.ts";
 
@@ -19,7 +21,8 @@ export type EngineRequestBody =
   | { t: "validate"; json: string }
   | { t: "load"; json: string }
   | { t: "complete"; device: string; line: string }
-  | { t: "tables"; device: string };
+  | { t: "tables"; device: string }
+  | { t: "check-lab"; lab: LabDefinition };
 
 export type EngineRequest = EngineRequestBody & { id: number };
 
@@ -55,7 +58,13 @@ export interface TablesResult {
   tables: DeviceTables | null;
 }
 
+export interface CheckLabResult {
+  t: "check-lab";
+  report: LabReport;
+}
+
 export type EngineResult =
+  | CheckLabResult
   | HelloResult
   | ValidateResult
   | LoadResult

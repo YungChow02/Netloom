@@ -236,10 +236,11 @@ function RipPanel({ device }: { device: Device }) {
 /** Proceso OSPF de área única. */
 function OspfPanel({ device, tables }: { device: Device; tables: DeviceTables | null }) {
   const { t } = useTranslation();
-  const [f, setF] = useState({ net: "", wildcard: "0.0.0.255" });
+  const [f, setF] = useState({ net: "", wildcard: "0.0.0.255", area: "0" });
   const ospf = device.config.ospf;
   const [rid, setRid] = useState(ospf?.routerId ?? "");
-  const ok = parseIpv4(f.net) !== null && parseIpv4(f.wildcard) !== null;
+  const area = /^\d{1,9}$/.test(f.area) ? Number(f.area) : null;
+  const ok = parseIpv4(f.net) !== null && parseIpv4(f.wildcard) !== null && area !== null;
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (!ok) return;
@@ -248,7 +249,7 @@ function OspfPanel({ device, tables }: { device: Device; tables: DeviceTables | 
       c.ospf.networks = c.ospf.networks.filter(
         (n) => n.address !== f.net || n.wildcard !== f.wildcard,
       );
-      c.ospf.networks.push({ address: f.net, wildcard: f.wildcard, area: 0 });
+      c.ospf.networks.push({ address: f.net, wildcard: f.wildcard, area: area ?? 0 });
     });
     setF({ ...f, net: "" });
   };
@@ -327,6 +328,13 @@ function OspfPanel({ device, tables }: { device: Device; tables: DeviceTables | 
               onChange={(v) => setF({ ...f, wildcard: v })}
               testId="ospf-wildcard"
             />
+            <Input
+              label={t("p5.area")}
+              value={f.area}
+              onChange={(v) => setF({ ...f, area: v })}
+              invalid={area === null}
+              testId="ospf-area"
+            />
             <button type="submit" className="nl-button" disabled={!ok} data-testid="ospf-add">
               {t("p3.addNetwork")}
             </button>
@@ -339,6 +347,7 @@ function OspfPanel({ device, tables }: { device: Device; tables: DeviceTables | 
                 <thead>
                   <tr>
                     <th>{t("p3.neighbor")}</th>
+                    <th>{t("p5.area")}</th>
                     <th>{t("p3.state")}</th>
                     <th>{t("inspector.port")}</th>
                     <th>{t("p3.dead")}</th>
@@ -348,6 +357,7 @@ function OspfPanel({ device, tables }: { device: Device; tables: DeviceTables | 
                   {tables.ospf.neighbors.map((n) => (
                     <tr key={`${n.routerId}-${n.iface}`}>
                       <td>{n.routerId}</td>
+                      <td>{n.area}</td>
                       <td>
                         {n.state.toUpperCase()}
                         {n.role ? `/${n.role}` : ""}

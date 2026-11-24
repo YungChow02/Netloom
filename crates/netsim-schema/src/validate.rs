@@ -131,6 +131,14 @@ pub fn validate(p: &ProjectFile) -> Vec<ValidationIssue> {
             p.sim.speed.to_string(),
         ));
     }
+    if let Some(lab) = &p.lab {
+        let mut ids = BTreeSet::new();
+        for o in &lab.objectives {
+            if !ids.insert(o.id.as_str()) {
+                issues.push(ValidationIssue::new("duplicate-objective", o.id.clone()));
+            }
+        }
+    }
 
     issues
 }
@@ -163,11 +171,32 @@ fn validate_phase3(key: &str, c: &crate::DeviceConfig, issues: &mut Vec<Validati
             ));
         }
     }
-    if c.ospf
-        .as_ref()
-        .is_some_and(|o| o.networks.iter().any(|n| n.area != 0))
-    {
-        issues.push(ValidationIssue::new("ospf-area", key.to_owned()));
+    validate_phase5(key, c, issues);
+}
+
+/// EtherChannel e inalámbrico.
+fn validate_phase5(key: &str, c: &crate::DeviceConfig, issues: &mut Vec<ValidationIssue>) {
+    for (port, i) in &c.interfaces {
+        if let Some(g) = i.channel_group
+            && !(1..=64).contains(&g.group)
+        {
+            issues.push(ValidationIssue::new(
+                "bad-channel-group",
+                format!("{key}:{port}"),
+            ));
+        }
+    }
+    if let Some(w) = &c.wireless {
+        if w.ssid.is_empty() || w.ssid.len() > 32 {
+            issues.push(ValidationIssue::new("bad-ssid", key.to_owned()));
+        }
+        let psk_ok = w
+            .passphrase
+            .as_ref()
+            .is_some_and(|p| (8..=63).contains(&p.len()));
+        if w.security == crate::WirelessSecurity::Wpa2Psk && !psk_ok {
+            issues.push(ValidationIssue::new("bad-passphrase", key.to_owned()));
+        }
     }
 }
 
@@ -384,6 +413,22 @@ mod tests {
             }],
             passive_interfaces: Vec::new(),
         });
+        // Varias áreas OSPF son válidas desde la Fase 5.
+        d.config.interfaces.insert(
+            "g0/0".into(),
+            InterfaceConfig {
+                channel_group: Some(ChannelGroup {
+                    group: 99,
+                    mode: ChannelMode::Active,
+                }),
+                ..InterfaceConfig::default()
+            },
+        );
+        d.config.wireless = Some(WirelessConfig {
+            ssid: String::new(),
+            security: WirelessSecurity::Wpa2Psk,
+            passphrase: Some("corta".into()),
+        });
         p.devices.insert("r".into(), d);
         let codes: Vec<&str> = validate(&p).iter().map(|i| i.code).collect();
         assert_eq!(
@@ -392,7 +437,9 @@ mod tests {
                 "bad-stp-priority",
                 "duplicate-acl",
                 "nat-unknown-pool",
-                "ospf-area"
+                "bad-channel-group",
+                "bad-ssid",
+                "bad-passphrase"
             ]
         );
     }

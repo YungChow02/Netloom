@@ -61,6 +61,15 @@ function EventList({ entries, names }: { entries: TraceEntry[]; names: Record<st
   const last = Math.min(entries.length, Math.ceil((scroll.top + scroll.height) / ROW) + 5);
   const visible = entries.slice(first, last);
 
+  // Sin eventos no hay opciones: un listbox vacío con un párrafo dentro no es válido.
+  if (entries.length === 0) {
+    return (
+      <div className="nl-events" data-testid="event-list">
+        <p className="nl-events__empty">{t("sim.noEvents")}</p>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={ref}
